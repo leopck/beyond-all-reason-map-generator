@@ -8,7 +8,7 @@ import type { Point } from './frame.ts';
 import { buildMap, type MapPlan, planMap, reviewEdits } from './generate.ts';
 import type { MapSettings } from './settings.ts';
 import { overviewSize, renderOverview } from './surface/textures.ts';
-import { computeStartBoxes, type StartBox, type StartPosition } from './terrain/starts.ts';
+import type { StartPosition } from './terrain/starts.ts';
 import type { Finding, MapReport } from './validate.ts';
 
 const PREVIEW_PIXELS = 1024;
@@ -25,7 +25,6 @@ export interface MapPreview {
   readonly widthElmos: number;
   readonly lengthElmos: number;
   readonly starts: readonly StartPosition[];
-  readonly startBoxes: readonly StartBox[];
   readonly startBoxOption: string;
   /** Only what the generator placed; the page knows the user's own spots and vents. */
   readonly metalSpots: readonly Point[];
@@ -63,8 +62,7 @@ async function createPreview(settings: MapSettings, edits: MapEdits): Promise<Ma
     widthElmos: terrain.frame.widthElmos,
     lengthElmos: terrain.frame.lengthElmos,
     starts: terrain.starts,
-    startBoxes: computeStartBoxes(terrain.frame),
-    startBoxOption: await encodeStartBoxOption(terrain.frame, settings.playersPerTeam),
+    startBoxOption: await encodeStartBoxOption(terrain.frame, terrain.startBoxes, settings.playersPerTeam),
     metalSpots: resources.metalSpots.slice(resources.ownMetalSpots.length),
     vents: resources.vents.slice(resources.ownVents.length),
     features: features.slice(resources.vents.length).map(({ x, z }) => ({ x, z })),

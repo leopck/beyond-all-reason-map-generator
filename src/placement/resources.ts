@@ -14,6 +14,7 @@ export const EXTRACTOR_RADIUS = 90;
 /** Every start position gets this many spots within BASE_SPOT_REACH. */
 export const BASE_SPOT_COUNT = 3;
 const BASE_SPOT_NEAR = 210;
+const BASE_SPOT_SPACING = EXTRACTOR_RADIUS * 2.2;
 export const BASE_SPOT_REACH = 340;
 /** Other spots keep this distance from start positions, so that expanding takes a walk. */
 const EXPANSION_START_DISTANCE = 780;
@@ -78,7 +79,7 @@ function isFarFrom(point: Point, others: readonly Point[], spacing: number): boo
 /** Puts the same three spots around the matching start position of every team. */
 function placeBaseSpots(terrain: Terrain, settings: MapSettings, random: Random, own: readonly Point[]): Point[] {
   const { frame, starts } = terrain;
-  const isEdited = own.length > 0 || terrain.isSculpted;
+  const isEdited = own.length > 0 || terrain.isSculpted || terrain.hasOwnStarts;
   const planned: Point[] = [];
   const spots: Point[] = [];
   const spare = createRandom(settings.seed + '/spare-base-spots');
@@ -114,8 +115,9 @@ function adaptBaseSpots(
 ): Point[] {
   const spots: Point[] = [];
   const isFree = (point: Point): boolean => isFreeBaseSpot(terrain, point, [...taken, ...spots]);
-  const suitsAll = (images: readonly Point[]): boolean => images.every((image, team) =>
-    isFree(image) && distanceBetween(image, group[team]) <= BASE_SPOT_REACH);
+  // Near the centre of the map, a spot can also come too close to its own images.
+  const suitsAll = (images: readonly Point[]): boolean => terrain.frame.orbitSpacing(images[0]) >= BASE_SPOT_SPACING
+    && images.every((image, team) => isFree(image) && distanceBetween(image, group[team]) <= BASE_SPOT_REACH);
   const isDone = (): boolean => !group.some((start) => lacksMetal(start, [...taken, ...spots]));
   for (const images of planned) if (!isDone() && suitsAll(images)) spots.push(...images);
   for (let i = 0; i < BASE_SPOT_COUNT && !isDone(); i++) {
@@ -133,7 +135,7 @@ function adaptBaseSpots(
 }
 
 function isFreeBaseSpot(terrain: Terrain, spot: Point, taken: readonly Point[]): boolean {
-  return terrain.frame.contains(spot, 80) && isFarFrom(spot, taken, EXTRACTOR_RADIUS * 2.2) && isLevel(terrain, spot)
+  return terrain.frame.contains(spot, 80) && isFarFrom(spot, taken, BASE_SPOT_SPACING) && isLevel(terrain, spot)
     && heightAt(terrain, spot.x, spot.z) > 5;
 }
 

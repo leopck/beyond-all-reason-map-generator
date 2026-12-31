@@ -7,7 +7,7 @@ import { Grid, signedDistance } from '../src/grid.ts';
 import { BASE_SPOT_COUNT, BASE_SPOT_REACH, placeResources } from '../src/placement/resources.ts';
 import { DEFAULT_SETTINGS, InvalidSettingsError, LAYOUTS, type MapSettings, validateSettings } from '../src/settings.ts';
 import { TankRegions } from '../src/terrain/passability.ts';
-import { computeStartBoxes } from '../src/terrain/starts.ts';
+import { computeStartBoxes } from '../src/terrain/start-boxes.ts';
 import { createTerrain, heightAt } from '../src/terrain/terrain.ts';
 
 const SHAPES: readonly Partial<MapSettings>[] = [
@@ -81,7 +81,8 @@ test('default boxes match the 20 % strips the game falls back to', () => {
 });
 
 test('the start box option decodes to one box per team on the 0 to 200 scale', async () => {
-  const option = await encodeStartBoxOption(new Frame({ width: 10, length: 10, teams: 4, symmetry: 'rotate' }), 2);
+  const frame = new Frame({ width: 10, length: 10, teams: 4, symmetry: 'rotate' });
+  const option = await encodeStartBoxOption(frame, computeStartBoxes(frame), 2);
   assert.match(option, /^[A-Za-z0-9_-]+$/);
   const { startboxes } = JSON.parse(inflateSync(Buffer.from(option, 'base64url')).toString()) as StartBoxArrangement;
   assert.equal(startboxes.length, 4);

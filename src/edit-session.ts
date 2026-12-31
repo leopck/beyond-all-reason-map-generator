@@ -1,10 +1,12 @@
-import { type MapEdits, type MapFraction, NO_EDITS, snapMarker, toFraction } from './edits.ts';
+import { type MapEdits, type MapFraction, NO_EDITS, type OwnStart, type OwnStartBox, snapMarker, type StartSlot, toFraction } from './edits.ts';
 import { distanceBetween, type Frame, type Point } from './frame.ts';
 import type { Grid } from './grid.ts';
 import {
   applyDab, applyLayer, createEmptyLayer, type Dab, findDabRect, type HeightLayer, rescaleLayer, resizeLayer, type VertexRect,
 } from './height-layer.ts';
 import type { Project } from './project.ts';
+import { mirrorBox, resolveStartBoxes, type StartBox } from './terrain/start-boxes.ts';
+import { locateStarts, snapStart, type StartPosition } from './terrain/starts.ts';
 
 export type MarkerKind = 'metalSpots' | 'vents';
 export type HeightRange = readonly [lowest: number, highest: number];
@@ -16,11 +18,7 @@ export const MARKER_REACH = 110;
 const MAX_UNDO_STEPS = 60;
 const TILE_VERTICES = 64;
 
-interface State {
-  readonly metalSpots: readonly MapFraction[];
-  readonly vents: readonly MapFraction[];
-  readonly fillResources: boolean;
-  readonly heights?: HeightLayer;
+interface State extends MapEdits {
   /** Heights of black and white, while the layer comes from a picture. */
   readonly imageRange?: HeightRange;
 }
@@ -45,8 +43,8 @@ export class EditSession {
   }
 
   get edits(): MapEdits {
-    const { metalSpots, vents, fillResources, heights } = this.state;
-    return { metalSpots, vents, fillResources, ...(heights && { heights }) };
+    const { imageRange: _, heights, ...edits } = this.state;
+    return { ...edits, ...(heights && { heights }) };
   }
 
   get imageRange(): HeightRange | undefined {
@@ -79,9 +77,13 @@ export class EditSession {
 
   private change(next: Partial<State>): void {
     const previous = this.state;
-    this.pushUndo(() => { this.state = previous; });
-    this.state = { ...previous, ...next };
-    if ('heights' in next) this.updateShown();
+    const setState = (state: State): void => {
+      const isSameGround = state.heights === this.state.heights;
+      this.state = state;
+      if (!isSameGround) this.updateShown();
+    };
+    this.pushUndo(() => setState(previous));
+    setState({ ...previous, ...next });
   }
 
   private pushUndo(step: () => void): void {
@@ -91,7 +93,6 @@ export class EditSession {
 
   undo(): void {
     this.undoSteps.pop()?.();
-    this.updateShown();
   }
 
   locate(kind: MarkerKind): Point[] {
@@ -138,6 +139,50 @@ export class EditSession {
       vents: [...this.state.vents, ...toFractions(vents)],
       fillResources: false,
     });
+  }
+
+  /** The user's own start positions. */
+  locateStarts(): StartPosition[] {
+    return locateStarts(this.frame, this.state.starts);
+  }
+
+  /** Puts a player's start position somewhere, for every team or only the player's own. */
+  setStart({ team, player }: StartSlot, point: Point, isMirrored: boolean): void {
+    const images = this.frame.orbitOfTeam(snapStart(this.frame, point), team);
+    const moved = images.flatMap((image, i): OwnStart[] =>
+      (isMirrored || i === team ? [{ team: i, player, ...toFraction(this.frame, image) }] : []));
+    this.change({ starts: [...this.listOtherStarts(moved), ...moved] });
+  }
+
+  /** Lets the generator place a player again. */
+  releaseStart({ team, player }: StartSlot, isMirrored: boolean): void {
+    this.change({ starts: this.state.starts.filter((start) => start.player !== player || !(isMirrored || start.team === team)) });
+  }
+
+  private listOtherStarts(slots: readonly StartSlot[]): OwnStart[] {
+    return this.state.starts.filter((start) => !slots.some(({ team, player }) => team === start.team && player === start.player));
+  }
+
+  /** The box of every team, own or default. */
+  get startBoxes(): StartBox[] {
+    return resolveStartBoxes(this.frame, this.state.startBoxes);
+  }
+
+  hasOwnBox(team: number): boolean {
+    return this.state.startBoxes.some((box) => box.team === team);
+  }
+
+  setStartBox(team: number, box: StartBox, isMirrored: boolean): void {
+    const { widthElmos, lengthElmos } = this.frame;
+    const drawn = mirrorBox(this.frame, box, team).flatMap(({ left, top, right, bottom }, i): OwnStartBox[] => (isMirrored || i === team
+      ? [{ team: i, left: left / widthElmos, top: top / lengthElmos, right: right / widthElmos, bottom: bottom / lengthElmos }] : []));
+    const others = this.state.startBoxes.filter((other) => !drawn.some((own) => own.team === other.team));
+    this.change({ startBoxes: [...others, ...drawn] });
+  }
+
+  /** Goes back to the default box. */
+  releaseStartBox(team: number, isMirrored: boolean): void {
+    this.change({ startBoxes: isMirrored ? [] : this.state.startBoxes.filter((box) => box.team !== team) });
   }
 
   setFillResources(fillResources: boolean): void {
@@ -201,6 +246,7 @@ export class EditSession {
           heights.weights.set(saved.weights.subarray(offset, offset + end - start), start);
         });
       }
+      this.updateShown();
     });
   }
 

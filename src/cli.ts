@@ -93,7 +93,7 @@ async function main(): Promise<void> {
     path,
     mapName: map.mapName,
     ...map.report,
-    startBoxes: await encodeStartBoxOption(plan.terrain.frame, settings.playersPerTeam),
+    startBoxes: await encodeStartBoxOption(plan.terrain.frame, plan.terrain.startBoxes, settings.playersPerTeam),
   }, null, 2));
 }
 

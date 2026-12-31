@@ -76,6 +76,14 @@ export class Frame {
     });
   }
 
+  /** The point's equivalent for every team, by team number, when the point itself belongs to the given team. */
+  orbitOfTeam(point: Point, team: number): Point[] {
+    if (team === 0) return this.orbit(point);
+    const first = this.orbit(point).find((candidate) => distanceBetween(this.orbit(candidate)[team], point) < 0.001);
+    if (!first) throw new RangeError(`there is no team ${team}`);
+    return this.orbit(first);
+  }
+
   /** Smallest distance between two different images of the point. */
   orbitSpacing(point: Point): number {
     const [first, ...others] = this.orbit(point);

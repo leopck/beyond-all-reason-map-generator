@@ -11,6 +11,8 @@ import { distanceBetween, ELMOS_PER_HALF_CELL, ELMOS_PER_SQUARE, type Point } fr
 import { Grid } from './grid.ts';
 import { BASE_SPOT_COUNT, BASE_SPOT_REACH, EXTRACTOR_RADIUS, MAX_METAL } from './placement/resources.ts';
 import { computeSlopeMap, TankRegions } from './terrain/passability.ts';
+import { isInBox, type StartBox } from './terrain/start-boxes.ts';
+import type { StartPosition } from './terrain/starts.ts';
 
 /** units/ArmBuildings/LandEconomy/armmex.lua: maxslope, applied over the 40 elmos that UnitDef.cpp uses. */
 const EXTRACTOR_MAX_RISE = 40 * Math.tan((30 * Math.PI) / 180);
@@ -22,6 +24,8 @@ const PLANT_MAX_DEPTH = 5;
 /** Published BAR maps keep 79 to 95 % of their surface below 15 degrees. */
 const FLAT_SLOPE = 1 - Math.cos((15 * Math.PI) / 180);
 const MIN_FLAT_FRACTION = 0.6;
+/** Below this distance two commanders build on top of each other, in elmos. */
+const MIN_START_DISTANCE = 250;
 
 export interface MapReport {
   /** Reasons the map would not load or not be playable; empty for a good map. */
@@ -49,11 +53,13 @@ export interface OwnParts {
   readonly metalSpots: readonly Point[];
   readonly vents: readonly Point[];
   readonly isSculpted: boolean;
+  /** Whether the user decided any start position or box. */
+  readonly hasStarts: boolean;
   /** Whether the user left it to the generator to give every base metal. */
   readonly fillResources: boolean;
 }
 
-export const NO_OWN_PARTS: OwnParts = { metalSpots: [], vents: [], isSculpted: false, fillResources: true };
+export const NO_OWN_PARTS: OwnParts = { metalSpots: [], vents: [], isSculpted: false, hasStarts: false, fillResources: true };
 
 /** Something that makes a map worse to play, and where. */
 export interface Finding {
@@ -63,10 +69,16 @@ export interface Finding {
   readonly isOwn: boolean;
 }
 
-export interface Playground {
+/** Where the teams start. */
+export interface Bases {
+  readonly starts: readonly StartPosition[];
+  /** By team number. */
+  readonly startBoxes: readonly StartBox[];
+}
+
+export interface Playground extends Bases {
   readonly heights: Grid;
   readonly regions: TankRegions;
-  readonly starts: readonly Point[];
   readonly metalSpots: readonly Point[];
   /** Whether the layout promises that tanks can drive between all bases. */
   readonly needsLandRoutes: boolean;
@@ -75,12 +87,17 @@ export interface Playground {
 /** Checks everything that decides whether the bases and resources can be used. */
 export function findPlayabilityIssues(ground: Playground, own: OwnParts): Finding[] {
   return [
-    ...checkStarts(ground, own), ...checkMetalSpots(ground, own), ...checkOwnVents(ground, own), ...checkRoutes(ground, own),
+    ...checkStarts(ground, own), ...(own.hasStarts ? checkOwnBases(ground) : []), ...checkMetalSpots(ground, own), ...checkOwnVents(ground, own), ...checkRoutes(ground, own),
   ];
 }
 
+/** Every message once; findings at several places can share one. */
+export function listMessages(findings: readonly Finding[]): string[] {
+  return [...new Set(findings.map(({ message }) => message))];
+}
+
 export function inspectMap(
-  files: readonly ArchiveFile[], starts: readonly Point[], own: OwnParts = NO_OWN_PARTS, needsLandRoutes = false,
+  files: readonly ArchiveFile[], { starts, startBoxes }: Bases, own: OwnParts = NO_OWN_PARTS, needsLandRoutes = false,
 ): MapReport {
   const problems: string[] = [];
   const findFile = (extension: string): Uint8Array => {
@@ -92,9 +109,9 @@ export function inspectMap(
   const spots = findMetalSpots(map.metal, map.squaresX / 2);
   const regions = new TankRegions(map.heights);
   const reachable = countLandReachable(spots, starts, regions);
-  const findings = findPlayabilityIssues({ heights: map.heights, regions, starts, metalSpots: spots, needsLandRoutes }, own);
-  const warnings = findings.filter(({ isOwn }) => isOwn).map(({ message }) => message);
-  problems.push(...findings.filter(({ isOwn }) => !isOwn).map(({ message }) => message));
+  const findings = findPlayabilityIssues({ heights: map.heights, regions, starts, startBoxes, metalSpots: spots, needsLandRoutes }, own);
+  const warnings = listMessages(findings.filter(({ isOwn }) => isOwn));
+  problems.push(...listMessages(findings.filter(({ isOwn }) => !isOwn)));
 
   const slopes = computeSlopeMap(map.heights).data;
   const flatFraction = countWhere(slopes, (slope) => slope <= FLAT_SLOPE) / slopes.length;
@@ -219,6 +236,7 @@ function countLandReachable(spots: readonly Point[], starts: readonly Point[], r
 
 function checkStarts({ heights, regions, starts, metalSpots }: Playground, own: OwnParts): Finding[] {
   const findings: Finding[] = [];
+  const isOwnGround = own.isSculpted || own.hasStarts;
   const width = (heights.width - 1) * ELMOS_PER_SQUARE;
   const length = (heights.height - 1) * ELMOS_PER_SQUARE;
   starts.forEach((start, i) => {
@@ -228,14 +246,32 @@ function checkStarts({ heights, regions, starts, metalSpots }: Playground, own: 
       report('is outside the map', false);
       return;
     }
-    if (heights.sample(start.x / ELMOS_PER_SQUARE, start.z / ELMOS_PER_SQUARE) <= 0) report('is under water', own.isSculpted);
-    if (regions.regionAt(start.x, start.z) === 0) report('is on ground that vehicles cannot use', own.isSculpted);
+    if (heights.sample(start.x / ELMOS_PER_SQUARE, start.z / ELMOS_PER_SQUARE) <= 0) report('is under water', isOwnGround);
+    if (regions.regionAt(start.x, start.z) === 0) report('is on ground that vehicles cannot use', isOwnGround);
     const near = metalSpots.filter((spot) => distanceBetween(spot, start) <= BASE_SPOT_REACH).length;
     if (near < BASE_SPOT_COUNT) {
-      report(`has ${near} metal ${near === 1 ? 'spot' : 'spots'} nearby instead of ${BASE_SPOT_COUNT}`, own.isSculpted || own.metalSpots.length > 0 || !own.fillResources);
+      report(`has ${near} metal ${near === 1 ? 'spot' : 'spots'} nearby instead of ${BASE_SPOT_COUNT}`, isOwnGround || own.metalSpots.length > 0 || !own.fillResources);
     }
   });
   return findings;
+}
+
+/** Generated positions always lie in their own box and apart from each other. */
+function checkOwnBases({ starts, startBoxes }: Playground): Finding[] {
+  const report = (message: string, at: Point): Finding => ({ message, at, isOwn: true });
+  const misplaced = starts.flatMap((start, i) => [
+    ...(isInBox(startBoxes[start.team], start) ? [] : [report(`team ${start.team + 1} has start positions outside its start box`, start)]),
+    ...starts.slice(i + 1).flatMap((other, j) => (distanceBetween(start, other) < MIN_START_DISTANCE
+      ? [report(`start positions ${i + 1} and ${i + j + 2} are too close together`, start)] : [])),
+  ]);
+  const overlapping = startBoxes.flatMap((box, team) => startBoxes.slice(team + 1).flatMap((other, j) => {
+    const [left, right] = [Math.max(box.left, other.left), Math.min(box.right, other.right)];
+    const [top, bottom] = [Math.max(box.top, other.top), Math.min(box.bottom, other.bottom)];
+    // Neighbouring boxes may share a side.
+    if (right - left < 1 || bottom - top < 1) return [];
+    return [report(`the start boxes of teams ${team + 1} and ${team + j + 2} overlap`, { x: (left + right) / 2, z: (top + bottom) / 2 })];
+  }));
+  return [...misplaced, ...overlapping];
 }
 
 function riseAround(heights: Grid, centre: Point, halfSize: number): number {
@@ -285,7 +321,7 @@ function checkOwnVents({ heights }: Playground, own: OwnParts): Finding[] {
 function checkRoutes({ heights, regions, starts, needsLandRoutes }: Playground, own: OwnParts): Finding[] {
   if (!needsLandRoutes) return [];
   const home = new Set(starts.map((start) => regions.regionAt(start.x, start.z)));
-  if (home.size > 1) return [{ message: 'tanks cannot drive between all bases', isOwn: own.isSculpted }];
+  if (home.size > 1) return [{ message: 'tanks cannot drive between all bases', isOwn: own.isSculpted || own.hasStarts }];
   return own.metalSpots.flatMap((spot) => {
     const isLand = heights.sample(spot.x / ELMOS_PER_SQUARE, spot.z / ELMOS_PER_SQUARE) > 0;
     if (!isLand || home.has(regions.regionAt(spot.x, spot.z))) return [];

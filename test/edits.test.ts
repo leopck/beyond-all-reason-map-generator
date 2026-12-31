@@ -1,15 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { inflateSync } from 'node:zlib';
 import SevenZip from '7z-wasm';
+import { dragBox, drawBox, findBoxGrip } from '../src/box-editing.ts';
 import { EditSession } from '../src/edit-session.ts';
 import { type MapEdits, NO_EDITS } from '../src/edits.ts';
 import { decodePng, encodePng, PngError } from '../src/format/png.ts';
+import { encodeStartBoxOption, type StartBoxArrangement } from '../src/format/startboxes.ts';
 import { distanceBetween, Frame, type Point } from '../src/frame.ts';
 import { buildMap, planMap, reviewEdits } from '../src/generate.ts';
 import { Grid } from '../src/grid.ts';
 import { applyLayer, createEmptyLayer, createLayerFromImage, type Dab, type HeightLayer, resizeLayer } from '../src/height-layer.ts';
 import { decodeProject, encodeProject, ProjectError } from '../src/project.ts';
 import { DEFAULT_SETTINGS, LAYOUTS, type MapSettings } from '../src/settings.ts';
+import { computeStartBoxes, isInBox, type StartBox } from '../src/terrain/start-boxes.ts';
 import { heightAt } from '../src/terrain/terrain.ts';
 
 const SETTINGS: MapSettings = { ...DEFAULT_SETTINGS, width: 8, length: 8, playersPerTeam: 1 };
@@ -53,7 +57,7 @@ test('own metal spots and vents stay put and usable in every layout, and other s
 });
 
 test('turning generated resources off leaves only the own ones', () => {
-  const { resources } = planMap(SETTINGS, { metalSpots: [{ u: 0.5, v: 0.5 }], vents: [], fillResources: false });
+  const { resources } = planMap(SETTINGS, { ...NO_EDITS, metalSpots: [{ u: 0.5, v: 0.5 }], fillResources: false });
   assert.deepEqual(resources.metalSpots, [{ x: 2048, z: 2048 }]);
   assert.deepEqual(resources.vents, []);
 });
@@ -195,10 +199,14 @@ test('own ground stretches with the map', () => {
 });
 
 test('projects bring back settings, markers and ground', async () => {
-  const edits: MapEdits = { metalSpots: [{ u: 0.25, v: 0.5 }], vents: [{ u: 0.1, v: 0.9 }], fillResources: false, heights: createWestLayer(-42) };
+  const edits: MapEdits = {
+    metalSpots: [{ u: 0.25, v: 0.5 }], vents: [{ u: 0.1, v: 0.9 }], fillResources: false, heights: createWestLayer(-42),
+    starts: [{ team: 1, player: 0, u: 0.75, v: 0.25 }], startBoxes: [{ team: 0, left: 0.1, top: 0.2, right: 0.4, bottom: 0.5 }],
+  };
   const project = await decodeProject(await encodeProject({ settings: { ...SETTINGS, seed: 'kept' }, edits }));
   assert.equal(project.settings.seed, 'kept');
   assert.deepEqual([project.edits.metalSpots, project.edits.vents, project.edits.fillResources], [edits.metalSpots, edits.vents, false]);
+  assert.deepEqual([project.edits.starts, project.edits.startBoxes], [edits.starts, edits.startBoxes]);
   const { heights } = project.edits;
   assert.ok(heights);
   assert.ok(Math.abs(heights.heights[5] + 42) < 0.01);
@@ -215,5 +223,160 @@ test('files that are not projects are refused with a reason', async () => {
   await refuse({ settings: { width: '16' } }, /width is not a number/);
   await refuse({ settings: { width: 9 } }, /width must be an even number/);
   await refuse({ edits: { metalSpots: [{ u: 2, v: 0 }], vents: [] } }, /not on the map/);
+  const markers = { metalSpots: [], vents: [] };
+  await refuse({ edits: { ...markers, starts: [{ team: 4, player: 0, u: 0, v: 0 }] } }, /belongs to nobody/);
+  await refuse({ edits: { ...markers, starts: [{ team: 0, player: 0, u: 0, v: 0 }, { team: 0, player: 0, u: 1, v: 0 }] } }, /same player/);
+  await refuse({ edits: { ...markers, startBoxes: [{ team: 0, left: 0.5, top: 0, right: 0.5, bottom: 1 }] } }, /start boxes is not on the map/);
+  // Projects saved before bases could be edited.
+  assert.deepEqual((await decodeProject(JSON.stringify({ ...good, edits: markers }))).edits, NO_EDITS);
   await refuse({ edits: { metalSpots: [], vents: [], heights: { lowest: 0, highest: 10, png: '!!' } } }, /heights are damaged/);
+});
+
+test('own start positions stay put with usable ground and metal in every layout, one-sided or not', () => {
+  for (const layout of LAYOUTS) {
+    for (const isMirrored of [true, false]) {
+      const settings: MapSettings = { ...SETTINGS, layout, playersPerTeam: 2, seed: 'own-starts' };
+      const session = new EditSession(FRAME);
+      session.setStart({ team: 0, player: 1 }, { x: 1600, z: 1500 }, isMirrored);
+      const plan = planMap(settings, session.edits);
+      const { starts } = plan.terrain;
+      assert.equal(starts.length, 4);
+      assert.deepEqual(starts.filter(({ isOwn }) => isOwn).map(({ team, player }) => [team, player]), isMirrored ? [[0, 1], [1, 1]] : [[0, 1]]);
+      assert.deepEqual([starts[1].x, starts[1].z], [1600, 1504]);
+      const faults = reviewEdits(plan).filter(({ message }) => !/outside its start box/.test(message));
+      assert.deepEqual(faults, [], `${layout}, ${isMirrored ? 'mirrored' : 'one-sided'}`);
+    }
+  }
+});
+
+test('a start position on a plateau stays up there and tanks can drive down', () => {
+  const settings: MapSettings = { ...SETTINGS, width: 16, length: 16, layout: 'canyons' };
+  const frame = new Frame(settings);
+  const { terrain: before } = planMap(settings);
+  const isHigh = (point: Point): boolean => heightAt(before, point.x, point.z) > before.layout.ground + 120;
+  const summit = Array.from({ length: 900 }, (_, i) => ({ x: 2400 + (i % 30) * 80, z: 1200 + Math.floor(i / 30) * 80 })).find((point) =>
+    [0, 1, 2, 3, 4, 5, 6, 7].every((turn) => isHigh({ x: point.x + Math.cos(turn) * 500, z: point.z + Math.sin(turn) * 500 })));
+  assert.ok(summit, 'this seed has no large plateau');
+  const session = new EditSession(frame);
+  session.setStart({ team: 0, player: 0 }, summit, true);
+  const { terrain } = planMap(settings, session.edits);
+  const home = terrain.starts.map(({ x, z }) => terrain.tankRegions.regionAt(x, z));
+  assert.ok(heightAt(terrain, summit.x, summit.z) > terrain.layout.ground + 100, 'the plateau is gone');
+  assert.ok(home[0] !== 0 && home[0] === home[1], 'the bases are not connected');
+});
+
+test('generated start positions follow own boxes and keep away from own positions', () => {
+  const settings: MapSettings = { ...SETTINGS, width: 12, length: 12, playersPerTeam: 4 };
+  const frame = new Frame(settings);
+  const session = new EditSession(frame);
+  session.setStartBox(1, { left: 3072, top: 3072, right: 5120, bottom: 5530 }, true);
+  const [first, second] = session.startBoxes;
+  assert.deepEqual([first.left, first.right], [1024, 3072]);
+  const planned = planMap(settings, session.edits).terrain.starts;
+  for (const start of planned) assert.ok(isInBox(start.team === 0 ? first : second, start), 'a start position is outside its box');
+  // On top of where the generator would put another player.
+  session.setStart({ team: 1, player: 0 }, planned[5], true);
+  const { starts } = planMap(settings, session.edits).terrain;
+  starts.forEach((start, i) => starts.slice(i + 1).forEach((other) => assert.ok(distanceBetween(start, other) >= 390, 'two bases are on top of each other')));
+});
+
+test('bases crowded around the centre do not get metal spots on top of each other', () => {
+  const settings: MapSettings = { ...SETTINGS, width: 12, length: 12, playersPerTeam: 3 };
+  const session = new EditSession(new Frame(settings));
+  session.setStartBox(0, { left: 1536, top: 1536, right: 4608, bottom: 4608 }, true);
+  for (const seed of ['a', 'b', 'c', 'd']) {
+    const plan = planMap({ ...settings, seed }, session.edits);
+    assert.deepEqual(reviewEdits(plan).filter(({ message, isOwn }) => !isOwn || /extractor area/.test(message)), [], seed);
+  }
+});
+
+test('own bases that cannot work are reported with their place and do not stop the map', async () => {
+  const session = new EditSession(FRAME);
+  session.setStart({ team: 0, player: 0 }, { x: 2000, z: 2000 }, true);
+  session.setStartBox(0, { left: 0, top: 0, right: 2458, bottom: 1024 }, false);
+  session.setStartBox(1, { left: 1639, top: 0, right: 4096, bottom: 1024 }, false);
+  const plan = planMap(SETTINGS, session.edits);
+  const messages = reviewEdits(plan).map(({ message }) => message);
+  for (const expected of [
+    'team 1 has start positions outside its start box', 'start positions 1 and 2 are too close together', 'the start boxes of teams 1 and 2 overlap',
+  ]) assert.ok(messages.includes(expected), `missing: ${expected}`);
+  assert.ok(reviewEdits(plan).every(({ isOwn, at }) => isOwn && at));
+  const { report } = await buildMap(plan, SevenZip);
+  assert.deepEqual(report.problems, []);
+  assert.ok(report.warnings.includes('the start boxes of teams 1 and 2 overlap'));
+});
+
+test('the start box command carries own boxes exactly as drawn', async () => {
+  const session = new EditSession(FRAME);
+  session.setStartBox(0, drawBox(FRAME, { x: 410, z: 205 }, { x: 1433, z: 1024 }), true);
+  const { terrain } = planMap(SETTINGS, session.edits);
+  const option = await encodeStartBoxOption(terrain.frame, terrain.startBoxes, 1);
+  const { startboxes } = JSON.parse(inflateSync(Buffer.from(option, 'base64url')).toString()) as StartBoxArrangement;
+  assert.deepEqual(startboxes.map(({ poly }) => poly), [[{ x: 20, y: 10 }, { x: 70, y: 50 }], [{ x: 130, y: 150 }, { x: 180, y: 190 }]]);
+});
+
+test('positions and boxes belong to the same team whichever side they are edited from', () => {
+  for (const symmetry of ['rotate', 'mirror'] as const) {
+    const frame = new Frame({ width: 8, length: 8, teams: 4, symmetry });
+    const session = new EditSession(frame);
+    session.setStart({ team: 0, player: 0 }, { x: 640, z: 960 }, true);
+    session.setStartBox(0, { left: 0, top: 512, right: 1024, bottom: 2048 }, true);
+    const [starts, boxes] = [session.locateStarts(), session.startBoxes];
+    for (const team of [1, 2, 3]) {
+      session.setStart(starts[team], starts[team], true);
+      session.setStartBox(team, boxes[team], true);
+      const byTeam = session.locateStarts().sort((a, b) => a.team - b.team);
+      assert.deepEqual(byTeam, starts, `${symmetry}: team ${team} moved the others`);
+      session.startBoxes.forEach((box, i) => assert.ok(Math.abs(box.left - boxes[i].left) + Math.abs(box.bottom - boxes[i].bottom) < 0.01));
+    }
+  }
+});
+
+test('releasing and undoing give starts and boxes back to the generator', () => {
+  const { session } = createSession();
+  session.setStart({ team: 0, player: 0 }, { x: 1000, z: 1000 }, true);
+  session.setStartBox(1, { left: 2048, top: 2048, right: 4096, bottom: 4096 }, false);
+  assert.deepEqual([session.hasOwnBox(0), session.hasOwnBox(1)], [false, true]);
+  session.releaseStart({ team: 1, player: 0 }, false);
+  assert.deepEqual(session.locateStarts().map(({ team }) => team), [0]);
+  session.releaseStartBox(1, true);
+  assert.deepEqual(session.startBoxes, computeStartBoxes(FRAME));
+  session.undo();
+  assert.equal(session.hasOwnBox(1), true);
+  session.undo();
+  session.undo();
+  assert.equal(session.locateStarts().length, 2);
+  session.undo();
+  assert.deepEqual(session.edits, NO_EDITS);
+});
+
+test('players and teams that the map does not have are ignored until they come back', () => {
+  const edits: MapEdits = {
+    ...NO_EDITS, starts: [{ team: 0, player: 3, u: 0.3, v: 0.3 }, { team: 2, player: 0, u: 0.3, v: 0.7 }],
+    startBoxes: [{ team: 3, left: 0, top: 0, right: 0.5, bottom: 0.5 }],
+  };
+  assert.deepEqual(planMap(SETTINGS, edits).terrain.starts, planMap(SETTINGS).terrain.starts);
+  assert.equal(planMap({ ...SETTINGS, playersPerTeam: 4 }, edits).terrain.starts.filter(({ isOwn }) => isOwn).length, 1);
+});
+
+test('boxes are dragged by sides, corners and the middle within the map', () => {
+  const box: StartBox = { left: 1024, top: 1024, right: 2048, bottom: 3072 };
+  const drag = (from: Point, to: Point): number[] => {
+    const grip = findBoxGrip([box], from, 40);
+    assert.ok(grip);
+    return Object.values(dragBox(FRAME, box, grip, from, to)).map(Math.round);
+  };
+  assert.deepEqual(drag({ x: 1500, z: 2000 }, { x: 1500 + 1024, z: 2000 - 512 }), [2048, 512, 3072, 2560]);
+  assert.deepEqual(drag({ x: 1500, z: 2000 }, { x: 9000, z: 2000 }), [3072, 1024, 4096, 3072]);
+  assert.deepEqual(drag({ x: 2050, z: 2000 }, { x: 2562, z: 9000 }), [1024, 1024, 2560, 3072]);
+  assert.deepEqual(drag({ x: 1020, z: 1020 }, { x: 508, z: 508 }), [512, 512, 2048, 3072]);
+  // Too small and past the other side: the box keeps its shortest side.
+  assert.deepEqual(drag({ x: 1020, z: 2000 }, { x: 4000, z: 2000 }), [1638, 1024, 2048, 3072]);
+  assert.equal(findBoxGrip([box], { x: 3000, z: 3000 }, 40), undefined);
+  assert.equal(findBoxGrip([{ left: 0, top: 0, right: 4096, bottom: 4096 }, box], { x: 1500, z: 2000 }, 40)?.team, 1);
+  for (const [from, to] of [[{ x: 4090, z: 4090 }, { x: 4096, z: 4096 }], [{ x: 5, z: 5 }, { x: 0, z: 0 }], [{ x: 900, z: 900 }, { x: 200, z: 4000 }]]) {
+    const drawn = drawBox(FRAME, from, to);
+    assert.ok(drawn.left >= 0 && drawn.top >= 0 && drawn.right <= 4096.01 && drawn.bottom <= 4096.01, 'the box leaves the map');
+    assert.ok(drawn.right - drawn.left >= 399 && drawn.bottom - drawn.top >= 399, 'the box is too small');
+  }
 });

@@ -38,7 +38,9 @@ empty.
 
 **Start boxes.** The game reads them from the options `mapmetadata_startbox_override`, one arrangement, and
 `mapmetadata_startboxes_set`, one per number of teams (`luarules/gadgets/include/startbox_utilities.lua`). BAR's
-servers let players set the first one. The game does not read `mapconfig/map_startboxes.lua`.
+servers let players set the first one with `!bset`. For a skirmish, the lobby replaces both with the boxes on its own
+small map (`libs/liblobby/lobby/interface_skirmish.lua` in BYAR-Chobby). Boxes use whole numbers from 0 to 200 along each
+axis, so the website snaps to those. The game does not read `mapconfig/map_startboxes.lua`.
 
 **Grass.** The grass map in the `.smf` has one byte per 32 elmos: 0 for none, otherwise the size up to 254.
 
@@ -66,7 +68,10 @@ Measured on twelve published maps, 69 to 91 % of the surface is flatter than 15 
   generated heights, and the search for unreachable areas runs on the result.
 - A metal spot or vent on unsuitable ground makes the generator try again with level ground there. On good ground the
   terrain stays as it was.
-- Start positions that end up on unusable ground move to the nearest good place in their start box.
+- A start position clears the ground around it, as generated ones do. On a plateau the ground there keeps its level, and
+  the base counts as out of reach until a ramp connects it.
+- A start box decides where the generated positions of its team go.
+- Generated start positions that end up on unusable ground move to the nearest good place in their start box.
 
 A fault that follows from an edit, such as an extractor on a slope the user drew, is a warning. The same fault without
 edits stops the map from being saved.

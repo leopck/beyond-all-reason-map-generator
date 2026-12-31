@@ -21,7 +21,8 @@ Make a map for [Beyond All Reason](https://www.beyondallreason.info/) in your br
 </div>
 
 - Six layouts and six biomes, for 2 or 4 teams of up to 8 players
-- Place your own metal and vents, sculpt the ground or upload a height map; the rest generates around it
+- Place your own metal, vents and start positions, draw start boxes, sculpt the ground or upload a height map; the rest
+  generates around it
 - Every team gets the same terrain, metal and geothermal vents, unless you decide otherwise
 - Each map is checked for reachable metal and usable bases before it is saved
 - Runs entirely on your computer: no account, no upload, no server
@@ -94,7 +95,7 @@ mv ~/Downloads/procedural_*.sd7 ~/.local/state/"Beyond All Reason"/maps/
 1. Restart Beyond All Reason so that it finds the new file.
 2. Start a skirmish and search the map list for the name you gave the map. Six characters follow the name, for
    example `Temperate udentu`.
-3. For four teams, set the start boxes as described in [Start boxes](#start-boxes).
+3. With four teams or your own start boxes, set the boxes in the lobby as described in [Start boxes](#start-boxes).
 
 ### Multiplayer
 
@@ -124,6 +125,28 @@ Choose **Metal** or **Vent** above the map, then:
 Yours have a blue ring. If one lands on a cliff, the generator makes level ground for it. **Keep all metal and vents**
 makes everything on the map yours. Turn off **Add generated metal and vents around mine** if you want only what you
 placed.
+
+### Start positions and boxes
+
+![Two start boxes drawn by hand, with a start position of their own](docs/start-boxes.jpg)
+
+With **Start** you decide where the bases are:
+
+- drag a start position to move it
+- click an empty place to bring the nearest generated position there
+- click a generated one to keep it, or one of yours to give it back to the generator
+
+Each base gets level ground and three metal spots. On a plateau it stays up there and gets a ramp, and in water it gets an
+island. **Players per team** sets how many positions there are.
+
+With **Start box** you decide where each team may start:
+
+- drag a box to move it, or its sides and corners to resize it
+- drag anywhere else to draw a new box for the nearest team
+- click one of yours to go back to the default
+
+Generated start positions move into the new box; your own stay where they are. The game needs to be told about your boxes,
+see [Start boxes](#start-boxes).
 
 ### Shaping the ground
 
@@ -157,7 +180,7 @@ in the file name, so they are restored too.
 
 ### Warnings and projects
 
-If an edit causes a problem, such as an extractor on a slope, the page marks the place in red and explains it. You can
+If an edit causes a problem, such as an extractor on a slope or start boxes that overlap, the page marks the place in red and explains it. You can
 still download the map.
 
 Edits are lost when you close the page. **Save** under *Project* keeps the settings and edits in a file that **Open**
@@ -253,10 +276,14 @@ share the project file.
 ### Start boxes
 
 Map files cannot contain start boxes. Two-team maps are made for the game's default boxes: the west and east edges, or
-the north and south edges if the map is longer than wide.
+the north and south edges if the map is longer than wide. If you did not draw your own, there is nothing to set up.
 
-Four-team maps need boxes in the corners. Press **Copy start box option** on the website and use the copied text as the
-value of the `mapmetadata_startbox_override` game option. The command line prints the same text as `startBoxes`.
+Four-team maps and boxes that you drew have to be set in the lobby:
+
+- In a skirmish, drag the boxes on the lobby's small map until they match the ones in the generator. For four teams with
+  the default boxes, choose **4 Corners** with 26 percent.
+- On a server, press **Copy start box command** in the generator and paste the text into the battle chat. It sets the
+  `mapmetadata_startbox_override` option, which skirmishes ignore. The command line prints the value as `startBoxes`.
 
 ## Command line
 

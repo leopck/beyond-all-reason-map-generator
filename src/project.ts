@@ -1,10 +1,10 @@
 /** Project files hold the settings and the user's own edits, so that a map can be continued or rebuilt later. */
 
-import { type MapEdits, type MapFraction, withoutEmptyLayer } from './edits.ts';
+import { type MapEdits, type MapFraction, type OwnStart, type OwnStartBox, withoutEmptyLayer } from './edits.ts';
 import { decodeBase64, encodeBase64 } from './format/base64.ts';
 import { decodePng, encodePng } from './format/png.ts';
 import { createLayerFromImage, type HeightLayer } from './height-layer.ts';
-import { DEFAULT_SETTINGS, type MapSettings, validateSettings } from './settings.ts';
+import { DEFAULT_SETTINGS, type MapSettings, MAX_PLAYERS_PER_TEAM, TEAM_COUNTS, validateSettings } from './settings.ts';
 
 const FORMAT_NAME = 'bar-map-generator project';
 const FORMAT_VERSION = 1;
@@ -26,10 +26,10 @@ interface StoredHeights {
 }
 
 export async function encodeProject({ settings, edits }: Project): Promise<string> {
-  const { metalSpots, vents, fillResources, heights } = withoutEmptyLayer(edits);
+  const { heights, ...others } = withoutEmptyLayer(edits);
   return JSON.stringify({
     format: FORMAT_NAME, version: FORMAT_VERSION, settings,
-    edits: { metalSpots, vents, fillResources, ...(heights && { heights: await storeHeights(heights) }) },
+    edits: { ...others, ...(heights && { heights: await storeHeights(heights) }) },
   });
 }
 
@@ -76,6 +76,9 @@ export async function decodeProject(text: string): Promise<Project> {
     edits: {
       metalSpots: readMarkers(edits.metalSpots, 'metal spots'),
       vents: readMarkers(edits.vents, 'vents'),
+      // Files from before these could be edited do not have them.
+      starts: readStarts(edits.starts ?? []),
+      startBoxes: readStartBoxes(edits.startBoxes ?? []),
       fillResources: edits.fillResources !== false,
       ...(edits.heights !== undefined && { heights: await readHeights(requireFields(edits.heights, 'heights')) }),
     },
@@ -93,15 +96,58 @@ function readSettings(fields: Fields): MapSettings {
   return settings;
 }
 
-function readMarkers(value: unknown, name: string): MapFraction[] {
+function requireList(value: unknown, name: string): Fields[] {
   if (!Array.isArray(value)) throw new ProjectError(`the project's ${name} are missing`);
-  return value.map((entry: unknown) => {
-    const { u, v } = requireFields(entry, name);
-    if (typeof u !== 'number' || typeof v !== 'number' || !(u >= 0 && u <= 1 && v >= 0 && v <= 1)) {
+  return value.map((entry: unknown) => requireFields(entry, name));
+}
+
+function isFraction(value: unknown): value is number {
+  return typeof value === 'number' && value >= 0 && value <= 1;
+}
+
+function readMarker({ u, v }: Fields, name: string): MapFraction {
+  if (!isFraction(u) || !isFraction(v)) throw new ProjectError(`one of the project's ${name} is not on the map`);
+  return { u, v };
+}
+
+function readMarkers(value: unknown, name: string): MapFraction[] {
+  return requireList(value, name).map((entry) => readMarker(entry, name));
+}
+
+/** A whole number from 0 up to but not including the limit. */
+function readIndex(value: unknown, limit: number, name: string): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value >= limit) {
+    throw new ProjectError(`one of the project's ${name} belongs to nobody`);
+  }
+  return value;
+}
+
+function requireDistinct(keys: readonly string[], name: string): void {
+  if (new Set(keys).size < keys.length) throw new ProjectError(`two of the project's ${name} belong to the same player or team`);
+}
+
+const TEAM_LIMIT = Math.max(...TEAM_COUNTS);
+
+function readStarts(value: unknown): OwnStart[] {
+  const name = 'start positions';
+  const starts = requireList(value, name).map((entry) => ({
+    team: readIndex(entry.team, TEAM_LIMIT, name), player: readIndex(entry.player, MAX_PLAYERS_PER_TEAM, name), ...readMarker(entry, name),
+  }));
+  requireDistinct(starts.map(({ team, player }) => `${team}/${player}`), name);
+  return starts;
+}
+
+function readStartBoxes(value: unknown): OwnStartBox[] {
+  const name = 'start boxes';
+  const boxes = requireList(value, name).map((entry) => {
+    const { left, top, right, bottom } = entry;
+    if (!isFraction(left) || !isFraction(top) || !isFraction(right) || !isFraction(bottom) || left >= right || top >= bottom) {
       throw new ProjectError(`one of the project's ${name} is not on the map`);
     }
-    return { u, v };
+    return { team: readIndex(entry.team, TEAM_LIMIT, name), left, top, right, bottom };
   });
+  requireDistinct(boxes.map(({ team }) => String(team)), name);
+  return boxes;
 }
 
 async function readHeights({ lowest, highest, png }: Fields): Promise<HeightLayer> {

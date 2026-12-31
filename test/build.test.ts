@@ -34,7 +34,7 @@ test('the archive holds every file that mapinfo.lua refers to', () => {
 });
 
 test('the packed map passes inspection after unpacking', () => {
-  const report = inspectMap(files, plan.terrain.starts);
+  const report = inspectMap(files, plan.terrain);
   assert.deepEqual(report.problems, []);
   assert.equal(report.metalSpotCount, plan.resources.metalSpots.length);
   assert.equal(report.landReachableSpotCount, report.metalSpotCount);
@@ -53,7 +53,7 @@ function damageMap(change: (view: DataView, file: Uint8Array) => void): ArchiveF
 
 test('inspection reports shared tiles, flooded starts and missing metal', () => {
   const inspect = (change: (view: DataView, file: Uint8Array) => void): string =>
-    inspectMap(damageMap(change), plan.terrain.starts).problems.join('\n');
+    inspectMap(damageMap(change), plan.terrain).problems.join('\n');
   assert.match(inspect((view, file) => {
     const indexOffset = file.indexOf(0, view.getInt32(60, true) + 12) + 1;
     view.setInt32(indexOffset + 400, 7, true);

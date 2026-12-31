@@ -12,6 +12,7 @@ import { type Layout, LAYOUT_DEFINITIONS } from './layouts.ts';
 import { type Outcrop, placeOutcrops, raiseOutcrops } from './outcrops.ts';
 import { TankRegions } from './passability.ts';
 import { relocateStarts } from './relocate-starts.ts';
+import { resolveStartBoxes, type StartBox } from './start-boxes.ts';
 import { placeStarts, type StartPosition } from './starts.ts';
 
 /** Ground around a start position that stays free of cliffs and water, in elmos. */
@@ -53,6 +54,10 @@ export interface Terrain {
   readonly frame: Frame;
   readonly layout: Layout;
   readonly starts: readonly StartPosition[];
+  /** By team number. */
+  readonly startBoxes: readonly StartBox[];
+  /** Whether the user decided any start position or box; bases may then lie in awkward places. */
+  readonly hasOwnStarts: boolean;
   /** Height above the water surface per heightmap vertex, in elmos. */
   readonly heights: Grid;
   /** The same without the user's height layer. */
@@ -73,7 +78,7 @@ export function createTerrain(settings: MapSettings, edits: MapEdits = NO_EDITS)
   const metalSpots = locateMarkers(frame, edits.metalSpots);
   const vents = locateMarkers(frame, edits.vents);
   const levelPlaces: Point[] = [];
-  let terrain = createConnectedTerrain(settings, frame, layer, levelPlaces);
+  let terrain = createConnectedTerrain(settings, edits, frame, layer, levelPlaces);
   // Ground is only changed where it must be, so that adding a marker to a good place moves nothing.
   // Levelling one place can push a cliff onto the next, hence the repetition.
   for (let round = 0; round < MAX_LEVELLING_ROUNDS; round++) {
@@ -84,7 +89,7 @@ export function createTerrain(settings: MapSettings, edits: MapEdits = NO_EDITS)
       && !levelPlaces.some((place) => distanceBetween(place, marker) < ELMOS_PER_SQUARE));
     if (unusable.length === 0) break;
     levelPlaces.push(...unusable.flatMap((marker) => frame.orbit(marker)));
-    terrain = createConnectedTerrain(settings, frame, layer, levelPlaces);
+    terrain = createConnectedTerrain(settings, edits, frame, layer, levelPlaces);
   }
   return terrain;
 }
@@ -115,29 +120,34 @@ function isUsableForMarker(terrain: Terrain, marker: Point, lowestHeight: number
 
 /** Shrinks water and cliffs until every base can reach the others. */
 function createConnectedTerrain(
-  settings: MapSettings, frame: Frame, layer: HeightLayer | undefined, levelPlaces: readonly Point[],
+  settings: MapSettings, edits: MapEdits, frame: Frame, layer: HeightLayer | undefined, levelPlaces: readonly Point[],
 ): Terrain {
   const layout = LAYOUT_DEFINITIONS[settings.layout];
-  const starts = placeStarts(frame, settings);
+  const bases: Bases = {
+    starts: placeStarts(frame, settings, edits),
+    startBoxes: resolveStartBoxes(frame, edits.startBoxes),
+    hasOwnStarts: edits.starts.length > 0 || edits.startBoxes.length > 0,
+    defaultStarts: placeStarts(frame, settings),
+  };
   const isAllOwnGround = layer !== undefined && computeCoverage(layer) > 0.999;
   const attempts = isAllOwnGround ? 1 : layer ? MAX_SCULPTED_ATTEMPTS : MAX_COVERAGE_ATTEMPTS;
   let coverage = 1;
   let first: Terrain | undefined;
   for (let attempt = 0; attempt < attempts; attempt++) {
-    const built = new TerrainBuilder({ settings, frame, layout, starts, coverage, layer, levelPlaces }).build();
+    const built = new TerrainBuilder({ settings, frame, layout, bases, coverage, layer, levelPlaces }).build();
     const terrain = layer ? adaptStarts(built) : built;
     if (areStartsUsable(terrain)) return terrain;
     first ??= terrain;
     coverage *= COVERAGE_REDUCTION;
   }
-  if (layer && first) return { ...first, layout: { ...layout, isLandConnected: false } };
+  if ((layer || bases.hasOwnStarts) && first) return { ...first, layout: { ...layout, isLandConnected: false } };
   throw new TerrainError(`seed "${settings.seed}" leaves start positions without a land route; try another seed`);
 }
 
 function adaptStarts(terrain: Terrain): Terrain {
   const isLevel = (point: Point): boolean => heightAt(terrain, point.x, point.z) > 5
     && reliefAround(terrain, point, START_HALF_SIZE) <= START_MAX_RELIEF;
-  return { ...terrain, starts: relocateStarts(terrain.frame, terrain.starts, terrain.tankRegions, isLevel) };
+  return { ...terrain, starts: relocateStarts(terrain.frame, terrain.starts, terrain.startBoxes, terrain.tankRegions, isLevel) };
 }
 
 function areStartsUsable({ starts, tankRegions, layout }: Terrain): boolean {
@@ -145,11 +155,16 @@ function areStartsUsable({ starts, tankRegions, layout }: Terrain): boolean {
   return !regions.has(0) && (regions.size === 1 || !layout.isLandConnected);
 }
 
+interface Bases extends Pick<Terrain, 'starts' | 'startBoxes' | 'hasOwnStarts'> {
+  /** Where the starts would be without the user's own. */
+  readonly defaultStarts: readonly StartPosition[];
+}
+
 interface TerrainPlan {
   readonly settings: MapSettings;
   readonly frame: Frame;
   readonly layout: Layout;
-  readonly starts: readonly StartPosition[];
+  readonly bases: Bases;
   /** Scales the area of water and plateaus. */
   readonly coverage: number;
   /** The user's own ground, with one value per heightmap vertex. */
@@ -162,13 +177,17 @@ class TerrainBuilder {
   private readonly settings: MapSettings;
   private readonly frame: Frame;
   private readonly layout: Layout;
-  private readonly starts: readonly StartPosition[];
+  private readonly bases: Bases;
+  /** The start positions, plus their images for the other teams because the land is the same for all. */
+  private readonly basePlaces: readonly Point[];
   private readonly layer: HeightLayer | undefined;
   private readonly levelPlaces: readonly Point[];
   private readonly random: Random;
   private readonly reliefScale: number;
-  /** 1 at start positions, 0 far from them. */
+  /** 1 at base places, 0 far from them. */
   private readonly startWeights: Grid;
+  /** Index of the base place that has the strongest effect on each vertex. */
+  private readonly strongestBases: Uint8Array;
   private readonly shore: Contour | undefined;
   private readonly plateaus: readonly Contour[];
   /** Irregular offsets that keep cliffs from following the outline exactly. */
@@ -176,15 +195,17 @@ class TerrainBuilder {
   private readonly swell: Grid;
   private readonly beachWeights: Grid;
 
-  constructor({ settings, frame, layout, starts, coverage, layer, levelPlaces }: TerrainPlan) {
+  constructor({ settings, frame, layout, bases, coverage, layer, levelPlaces }: TerrainPlan) {
     this.settings = settings;
     this.frame = frame;
     this.layout = layout;
-    this.starts = starts;
+    this.bases = bases;
+    this.basePlaces = listDistinctPlaces([...bases.starts, ...bases.starts.flatMap(({ team, ...place }) => frame.orbitOfTeam(place, team))]);
     this.layer = layer;
     this.levelPlaces = levelPlaces;
     this.random = createRandom(settings.seed + '/terrain');
     this.reliefScale = knobScale(settings.relief, 0.6, 1.5);
+    this.strongestBases = new Uint8Array((frame.squaresX + 1) * (frame.squaresZ + 1));
     this.startWeights = this.computeStartWeights();
 
     const control = this.computeControl();
@@ -193,8 +214,9 @@ class TerrainBuilder {
     const shoreLevel = quantile(control, waterArea);
     const plateauLevels = layout.plateaus.map(({ area }) => quantile(control, 1 - area * areaScale));
     const groundLevel = (shoreLevel + plateauLevels[0]) / 2;
+    const baseLevels = this.basePlaces.map((place) => this.chooseBaseLevel(control, place, groundLevel, plateauLevels));
     for (let i = 0; i < control.data.length; i++) {
-      control.data[i] = lerp(control.data[i], groundLevel, this.startWeights.data[i]);
+      control.data[i] = lerp(control.data[i], baseLevels[this.strongestBases[i]], this.startWeights.data[i]);
     }
     this.levelControl(control, groundLevel, plateauLevels);
     this.shore = waterArea > 0
@@ -228,7 +250,9 @@ class TerrainBuilder {
     return {
       frame: this.frame,
       layout: this.layout,
-      starts: this.starts,
+      starts: this.bases.starts,
+      startBoxes: this.bases.startBoxes,
+      hasOwnStarts: this.bases.hasOwnStarts,
       heights,
       generatedHeights,
       isSculpted: this.layer !== undefined,
@@ -242,6 +266,16 @@ class TerrainBuilder {
 
   private applyOwnGround(heights: Grid): Grid {
     return this.layer ? applyLayer(heights, this.layer) : heights;
+  }
+
+  /** Whether the generator would have put a base here, which keeps it at ground level. */
+  private isDefaultBase(place: Point): boolean {
+    return this.bases.defaultStarts.some((start) => distanceBetween(start, place) < START_CLEAR_RADIUS);
+  }
+
+  /** Bases elsewhere stay on the high ground where the user put them; in water they get an island. */
+  private chooseBaseLevel(control: Grid, place: Point, groundLevel: number, plateauLevels: readonly number[]): number {
+    return this.isDefaultBase(place) ? groundLevel : chooseLevel(measureSurroundings(control, place), groundLevel, plateauLevels);
   }
 
   /** Evens out the field where the user put a metal spot or vent, so that no cliff or shore runs there. */
@@ -281,15 +315,16 @@ class TerrainBuilder {
     const outline = this.computeNoise('start-outline', (noise, x, z) => 260 * noise.fractal(x / 900, z / 900, 3));
     const { width } = outline;
     return this.frame.createVertexGrid((x, z) => {
-      const offset = Math.max(0, outline.data[(z / ELMOS_PER_SQUARE) * width + x / ELMOS_PER_SQUARE] + 60);
-      let weight = 0;
-      for (const start of this.starts) {
-        const distance = Math.hypot(x - start.x, z - start.z) - offset;
-        if (distance < START_FADE_RADIUS) {
-          weight = Math.max(weight, smoothstep(START_FADE_RADIUS, START_CLEAR_RADIUS, distance));
-        }
-      }
-      return weight;
+      const vertex = (z / ELMOS_PER_SQUARE) * width + x / ELMOS_PER_SQUARE;
+      const offset = Math.max(0, outline.data[vertex] + 60);
+      let nearest = Infinity;
+      this.basePlaces.forEach((place, i) => {
+        const distance = Math.hypot(x - place.x, z - place.z);
+        if (distance >= nearest) return;
+        nearest = distance;
+        this.strongestBases[vertex] = i;
+      });
+      return smoothstep(START_FADE_RADIUS, START_CLEAR_RADIUS, nearest - offset);
     });
   }
 
@@ -308,7 +343,7 @@ class TerrainBuilder {
     const count = (this.layout.craterDensity * width * length) / 100 * knobScale(this.settings.plateaus, 0.4, 1.6);
     return placeCraters(this.frame, this.random, count, this.reliefScale, (centre, reach) =>
       this.isClearOfLevelPlaces(centre, reach)
-      && this.starts.every((start) => distanceBetween(start, centre) > reach + START_CLEAR_RADIUS)
+      && this.basePlaces.every((place) => distanceBetween(place, centre) > reach + START_CLEAR_RADIUS)
       && this.contours().every((contour) => Math.abs(contour.distanceAt(centre.x, centre.z)) > reach + 160)
       && this.plateaus.every((plateau) => plateau.distanceAt(centre.x, centre.z) < 0));
   }
@@ -318,7 +353,7 @@ class TerrainBuilder {
     const count = (this.layout.outcropDensity * width * length) / 100 * knobScale(this.settings.plateaus, 0.4, 1.8);
     return placeOutcrops(this.frame, this.random, count, this.reliefScale, (centre, radius) =>
       this.isClearOfLevelPlaces(centre, radius)
-      && this.starts.every((start) => distanceBetween(start, centre) > radius + START_CLEAR_RADIUS)
+      && this.basePlaces.every((place) => distanceBetween(place, centre) > radius + START_CLEAR_RADIUS)
       && this.contours().every((contour) => Math.abs(contour.distanceAt(centre.x, centre.z)) > radius + 330)
       && (this.shore === undefined || this.shore.distanceAt(centre.x, centre.z) > 0)
       && craters.every((crater) => Math.abs(distanceBetween(crater, centre) - crater.radius) > radius + 230));
@@ -357,7 +392,11 @@ class TerrainBuilder {
 
   /** Connects regions that tanks cannot reach yet. Returns whether the terrain changed. */
   private connectRegions(tankRegions: TankRegions): boolean {
-    const reached = new Set(this.starts.map((start) => tankRegions.regionAt(start.x, start.z)));
+    const homes = [...new Set(this.bases.starts.map((start) => tankRegions.regionAt(start.x, start.z)))];
+    const main = homes.reduce((best, region) => (tankRegions.areaFraction(region) > tankRegions.areaFraction(best) ? region : best));
+    // A base that the user put on high ground needs a way down like any other plateau.
+    const areBasesApart = this.layout.isLandConnected && !this.basePlaces.every((place) => this.isDefaultBase(place));
+    const reached = new Set(areBasesApart ? [main] : homes);
     const smallest = REACHABLE_REGION_AREA / (this.frame.widthElmos * this.frame.lengthElmos);
     const pending = new Set(tankRegions.regionsLargerThan(smallest).filter((region) => !reached.has(region)));
     if (pending.size === 0) return false;
@@ -475,6 +514,10 @@ class TerrainBuilder {
       heights.data[i] += rise * slopeProfile(distance, cliffRun, rampRun, rampWeight);
     }
   }
+}
+
+function listDistinctPlaces(places: readonly Point[]): Point[] {
+  return places.filter((place, i) => places.slice(0, i).every((other) => distanceBetween(place, other) >= 1));
 }
 
 /** The median of the field on a circle around a place that is about to be levelled. */

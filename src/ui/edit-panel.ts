@@ -1,5 +1,5 @@
 import type { EditSession, HeightRange } from '../edit-session.ts';
-import { hasEdits, withoutEmptyLayer } from '../edits.ts';
+import { hasEdits, withoutEmptyLayer, withoutUnusedStarts } from '../edits.ts';
 import { encodePng } from '../format/png.ts';
 import { ELMOS_PER_SQUARE, type Point } from '../frame.ts';
 import { computeCoverage, createLayerFromImage, type HeightImage } from '../height-layer.ts';
@@ -85,12 +85,13 @@ export class EditPanel {
 
   /** Shows the current state of the session. */
   refresh(): void {
-    const { session } = this.host;
+    const { session, settings } = this.host;
     const edits = withoutEmptyLayer(session.edits);
-    const { metalSpots, vents, fillResources, heights } = edits;
+    const { fillResources, heights } = edits;
+    const { metalSpots, vents, starts, startBoxes } = withoutUnusedStarts(edits, settings);
     const parts = [
-      metalSpots.length > 0 && `${metalSpots.length} metal ${metalSpots.length === 1 ? 'spot' : 'spots'}`,
-      vents.length > 0 && `${vents.length} ${vents.length === 1 ? 'vent' : 'vents'}`,
+      countItems(metalSpots, 'metal spot', 'metal spots'), countItems(vents, 'vent', 'vents'),
+      countItems(starts, 'start position', 'start positions'), countItems(startBoxes, 'start box', 'start boxes'),
       heights && `${Math.max(1, Math.round(computeCoverage(heights) * 100))} % of the ground`,
     ].filter((part) => typeof part === 'string');
     this.summary.textContent = parts.length > 0
@@ -165,6 +166,10 @@ export class EditPanel {
   private get baseName(): string {
     return this.host.settings.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_') || 'map';
   }
+}
+
+function countItems({ length }: readonly unknown[], one: string, many: string): string | undefined {
+  return length > 0 ? `${length} ${length === 1 ? one : many}` : undefined;
 }
 
 /** Reads the heights of black and white from names like "map_heights_-90_to_310.png". */

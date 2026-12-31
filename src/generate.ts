@@ -5,7 +5,7 @@ import { encodeDds } from './format/dds.ts';
 import {
   createTileFile, encodeMapFile, MINIMAP_PIXELS, TILE_BYTES, TILE_FILE_HEADER_BYTES, TILE_PIXELS, writeTile,
 } from './format/smf.ts';
-import { hasEdits, hashEdits, type MapEdits, NO_EDITS } from './edits.ts';
+import { hasEdits, hashEdits, type MapEdits, NO_EDITS, withoutUnusedStarts } from './edits.ts';
 import { ELMOS_PER_HALF_CELL } from './frame.ts';
 import { type Feature, placeFeatures } from './placement/features.ts';
 import { placeResources, type Resources } from './placement/resources.ts';
@@ -63,8 +63,9 @@ function getMaterials(): Materials {
   return sharedMaterials;
 }
 
-export function planMap(settings: MapSettings, edits: MapEdits = NO_EDITS): MapPlan {
+export function planMap(settings: MapSettings, allEdits: MapEdits = NO_EDITS): MapPlan {
   validateSettings(settings);
+  const edits = withoutUnusedStarts(allEdits, settings);
   const biome = BIOME_DEFINITIONS[settings.biome];
   const terrain = createTerrain(settings, edits);
   const resources = placeResources(terrain, settings, edits);
@@ -76,7 +77,7 @@ export function planMap(settings: MapSettings, edits: MapEdits = NO_EDITS): MapP
 function listOwnParts({ edits, terrain, resources }: MapPlan): OwnParts {
   return {
     metalSpots: resources.ownMetalSpots, vents: resources.ownVents,
-    isSculpted: terrain.isSculpted, fillResources: edits.fillResources,
+    isSculpted: terrain.isSculpted, hasStarts: terrain.hasOwnStarts, fillResources: edits.fillResources,
   };
 }
 
@@ -88,9 +89,9 @@ function needsLandRoutes({ settings }: MapPlan): boolean {
 /** What the user's own edits make harder to play, before the map is built. */
 export function reviewEdits(plan: MapPlan): Finding[] {
   if (!hasEdits(plan.edits)) return [];
-  const { terrain: { heights, tankRegions, starts }, resources: { metalSpots } } = plan;
+  const { terrain: { heights, tankRegions, starts, startBoxes }, resources: { metalSpots } } = plan;
   return findPlayabilityIssues(
-    { heights, regions: tankRegions, starts, metalSpots, needsLandRoutes: needsLandRoutes(plan) }, listOwnParts(plan),
+    { heights, regions: tankRegions, starts, startBoxes, metalSpots, needsLandRoutes: needsLandRoutes(plan) }, listOwnParts(plan),
   );
 }
 
@@ -111,7 +112,7 @@ export async function buildMap(
   const baseName = `${name}_${version}`.toLowerCase().replace(/[^a-z0-9]+/g, '_');
   const files = createMapFiles(plan, name, version, baseName, onProgress);
   onProgress('checking', 0);
-  const report = inspectMap(files, plan.terrain.starts, listOwnParts(plan), needsLandRoutes(plan));
+  const report = inspectMap(files, plan.terrain, listOwnParts(plan), needsLandRoutes(plan));
   if (report.problems.length > 0) throw new InvalidMapError(report);
   onProgress('packing', 0);
   const archive = await packArchive(files, createSevenZip);

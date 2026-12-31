@@ -13,6 +13,8 @@ import { saveFile } from './ui/files.ts';
 import { drawPreview, type Overlay, OVERLAYS } from './ui/preview.ts';
 import { ReliefView } from './ui/relief-view.ts';
 import { renderSettingsForm } from './ui/settings-form.ts';
+import type { StartPosition } from './terrain/starts.ts';
+import { listMessages } from './validate.ts';
 import type { MapPreview, WorkerRequest, WorkerResponse } from './worker.ts';
 
 const REPLAN_DELAY_MS = 200;
@@ -52,6 +54,7 @@ function send(request: WorkerRequest): void {
 }
 
 function requestPlan(): void {
+  copyButton.disabled = true;
   isStale = true;
   if (isWorkerBusy) return;
   try {
@@ -69,6 +72,7 @@ function requestPlan(): void {
 
 function scheduleReplan(): void {
   downloadButton.disabled = true;
+  copyButton.disabled = true;
   isStale = true;
   clearTimeout(replanTimer);
   replanTimer = window.setTimeout(requestPlan, REPLAN_DELAY_MS);
@@ -98,16 +102,27 @@ function listGenerated(kind: MarkerKind): Point[] {
   return getGenerated(kind).filter((marker) => !isTouching(marker, own));
 }
 
+/** The start positions of the last plan with the user's changes since then. */
+function listStarts(): StartPosition[] {
+  const own = session.locateStarts();
+  return (preview?.starts ?? []).map((start) =>
+    own.find(({ team, player }) => team === start.team && player === start.player) ?? { ...start, isOwn: false });
+}
+
 function draw(): void {
   isDrawScheduled = false;
   if (!preview) return;
   const visible = new Set(overlays);
   if (tools.markerKind === 'metalSpots') visible.add('Metal');
   if (tools.markerKind === 'vents') visible.add('Vents');
+  if (tools.isPlacingBases) visible.add('Start boxes');
   drawPreview(canvas, {
     preview: { ...preview, metalSpots: listGenerated('metalSpots'), vents: listGenerated('vents') },
     overlays: visible,
     relief: tools.isShaping ? relief?.image : undefined,
+    starts: listStarts(),
+    startBoxes: session.startBoxes.map((box, team) => ({ ...box, isOwn: session.hasOwnBox(team) })),
+    hasBoxHandles: tools.isEditingBoxes,
     ownMetalSpots: session.locate('metalSpots'),
     ownVents: session.locate('vents'),
     brushes: tools.brushes,
@@ -152,10 +167,11 @@ function showPreview(next: MapPreview, frame: Frame): void {
     ['Vents', `${vents}`],
     ['Trees and rocks', `${next.features.length}`],
   ]);
-  showFindings(next.findings.map(({ message }) => message));
-  boxHint.textContent = settings.teams === 2
-    ? 'The game’s default boxes fit this map. Lobbies that ask for boxes take this value as mapmetadata_startbox_override.'
-    : 'Four teams need boxes in the corners. Lobbies take this value as mapmetadata_startbox_override.';
+  showFindings(listMessages(next.findings));
+  const needsBoxes = next.starts.some(({ team }) => team > 1 || session.hasOwnBox(team));
+  boxHint.textContent = needsBoxes
+    ? 'A map file cannot hold these boxes. On a server, paste this command into the battle chat. In a skirmish, drag the boxes on the lobby’s small map until they match.'
+    : 'The game’s default boxes fit this map. If a server uses others, paste this command into the battle chat.';
   copyButton.disabled = false;
 }
 
@@ -217,8 +233,8 @@ downloadButton.addEventListener('click', () => {
 
 copyButton.addEventListener('click', () => {
   if (!preview) return;
-  navigator.clipboard.writeText(preview.startBoxOption).then(
-    () => showStatus('Copied the start box option.'),
+  navigator.clipboard.writeText(`!bset mapmetadata_startbox_override ${preview.startBoxOption}`).then(
+    () => showStatus('Copied the start box command.'),
     (error: unknown) => showProblem(`Copying failed: ${String(error)}`),
   );
 });
@@ -255,7 +271,7 @@ getElement('toggles', HTMLDivElement).append(...OVERLAYS.map((overlay) => {
 }));
 
 const tools = new EditTools(getElement('toolbar', HTMLDivElement), canvas, getElement('tool-hint', HTMLParagraphElement), {
-  session, getFrame: () => shownFrame, getGenerated: listGenerated, onDraw: scheduleDraw, onEdit: handleEdit,
+  session, getFrame: () => shownFrame, getGenerated: listGenerated, getStarts: listStarts, showProblem, onDraw: scheduleDraw, onEdit: handleEdit,
 });
 const panel = new EditPanel({
   session, settings, onEdit: handleEdit, onSettings: showSettings, showStatus, showProblem,
