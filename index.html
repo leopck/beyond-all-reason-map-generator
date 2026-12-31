@@ -4,11 +4,25 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>BAR Map Generator</title>
+    <meta name="description" content="Make maps for Beyond All Reason in your browser and download them ready to play." />
+    <meta property="og:title" content="BAR Map Generator" />
+    <meta property="og:description" content="Make maps for Beyond All Reason in your browser and download them ready to play." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://leopck.github.io/beyond-all-reason-map-generator/" />
+    <meta property="og:image" content="https://leopck.github.io/beyond-all-reason-map-generator/preview.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   </head>
   <body>
     <header class="topbar">
+      <img src="/favicon.svg" alt="" width="28" height="28" />
       <h1>BAR Map Generator</h1>
-      <button id="randomize" type="button">Randomize</button>
+      <p>Playable maps for Beyond All Reason, built in your browser</p>
+      <nav>
+        <a href="https://github.com/leopck/beyond-all-reason-map-generator#what-each-setting-does">Guide</a>
+        <a href="https://github.com/leopck/beyond-all-reason-map-generator">GitHub</a>
+      </nav>
+      <button id="randomize" type="button" class="primary">Randomize</button>
     </header>
     <main class="layout">
       <form class="panel" id="settings" autocomplete="off"></form>
@@ -22,7 +36,10 @@
         <dl class="facts" id="facts"></dl>
         <button id="download" type="button" class="primary" disabled>Download .sd7</button>
         <progress id="progress" max="1" value="0" hidden></progress>
-        <p class="hint">Put the file into the <code>maps</code> folder of your Beyond All Reason data directory and restart the lobby.</p>
+        <p class="hint">
+          Put the file into the <code>maps</code> folder of your Beyond All Reason data directory and restart the lobby.
+          <a href="https://github.com/leopck/beyond-all-reason-map-generator#2-copy-it-into-the-maps-folder">Where is that folder?</a>
+        </p>
         <h2>Start boxes</h2>
         <p class="hint" id="box-hint"></p>
         <button id="copy-boxes" type="button" disabled>Copy start box option</button>

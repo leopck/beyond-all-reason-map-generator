@@ -26,12 +26,19 @@ h2:first-child { margin-top: 0; }
 .topbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 10px;
   height: 50px;
   padding: 0 16px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
 }
+
+.topbar p { margin: 0; color: var(--muted); }
+.topbar nav { display: flex; gap: 16px; margin: 0 6px 0 auto; }
+
+a { color: var(--accent); }
+.topbar a { color: var(--text); text-decoration: none; }
+.topbar a:hover { color: var(--accent); }
 
 .layout {
   display: grid;
@@ -97,7 +104,8 @@ input[type='text'], select, button {
 button { cursor: pointer; }
 button:hover:enabled { border-color: var(--accent); }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
-button.primary { width: 100%; background: #2569c3; border-color: #2569c3; color: #fff; }
+button.primary { background: #2569c3; border-color: #2569c3; color: #fff; }
+#download { width: 100%; }
 
 progress { width: 100%; margin-top: 8px; accent-color: var(--accent); }
 
@@ -107,4 +115,6 @@ progress { width: 100%; margin-top: 8px; accent-color: var(--accent); }
 
 @media (max-width: 1000px) {
   .layout { grid-template-columns: 1fr; height: auto; }
+  .topbar p { display: none; }
+  .view { order: -1; }
 }
