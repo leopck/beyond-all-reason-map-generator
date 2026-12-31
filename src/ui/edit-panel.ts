@@ -52,7 +52,8 @@ export class EditPanel {
     this.connectFileButton('open-project', 'project-file', (file) => this.openProject(file));
     for (const input of [this.lowest, this.highest]) input.addEventListener('change', () => this.changeRange());
     window.addEventListener('keydown', (event) => {
-      const isTyping = event.target instanceof HTMLInputElement && event.target.type === 'text';
+      const isTyping = event.target instanceof HTMLTextAreaElement
+        || (event.target instanceof HTMLInputElement && event.target.type === 'text');
       if (event.key !== 'z' || !(event.ctrlKey || event.metaKey) || event.shiftKey || isTyping || !session.canUndo) return;
       event.preventDefault();
       this.edit(() => session.undo());

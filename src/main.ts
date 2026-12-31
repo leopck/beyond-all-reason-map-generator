@@ -10,6 +10,7 @@ import { EditPanel } from './ui/edit-panel.ts';
 import { EditTools } from './ui/edit-tools.ts';
 import { getElement } from './ui/elements.ts';
 import { saveFile } from './ui/files.ts';
+import { HostPanel } from './ui/host-panel.ts';
 import { drawPreview, type Overlay, OVERLAYS } from './ui/preview.ts';
 import { ReliefView } from './ui/relief-view.ts';
 import { renderSettingsForm } from './ui/settings-form.ts';
@@ -53,8 +54,14 @@ function send(request: WorkerRequest): void {
   worker.postMessage(request);
 }
 
+/** Switches the buttons that depend on the map being up to date with the settings. */
+function setPlanned(isPlanned: boolean): void {
+  copyButton.disabled = !isPlanned;
+  hostPanel.setReady(isPlanned);
+}
+
 function requestPlan(): void {
-  copyButton.disabled = true;
+  setPlanned(false);
   isStale = true;
   if (isWorkerBusy) return;
   try {
@@ -72,7 +79,7 @@ function requestPlan(): void {
 
 function scheduleReplan(): void {
   downloadButton.disabled = true;
-  copyButton.disabled = true;
+  setPlanned(false);
   isStale = true;
   clearTimeout(replanTimer);
   replanTimer = window.setTimeout(requestPlan, REPLAN_DELAY_MS);
@@ -170,9 +177,9 @@ function showPreview(next: MapPreview, frame: Frame): void {
   showFindings(listMessages(next.findings));
   const needsBoxes = next.starts.some(({ team }) => team > 1 || session.hasOwnBox(team));
   boxHint.textContent = needsBoxes
-    ? 'A map file cannot hold these boxes. On a server, paste this command into the battle chat. In a skirmish, drag the boxes on the lobby’s small map until they match.'
+    ? 'A map file cannot hold these boxes. On a server, paste this command into the battle chat. In a skirmish, drag the boxes on the lobby’s small map until they match. The host file below has them already.'
     : 'The game’s default boxes fit this map. If a server uses others, paste this command into the battle chat.';
-  copyButton.disabled = false;
+  setPlanned(true);
 }
 
 function showFacts(rows: readonly (readonly [string, string])[]): void {
@@ -272,6 +279,9 @@ getElement('toggles', HTMLDivElement).append(...OVERLAYS.map((overlay) => {
 
 const tools = new EditTools(getElement('toolbar', HTMLDivElement), canvas, getElement('tool-hint', HTMLParagraphElement), {
   session, getFrame: () => shownFrame, getGenerated: listGenerated, getStarts: listStarts, showProblem, onDraw: scheduleDraw, onEdit: handleEdit,
+});
+const hostPanel = new HostPanel({
+  getMap: () => preview && { ...preview, maxTeams: settings.teams }, showStatus, showProblem,
 });
 const panel = new EditPanel({
   session, settings, onEdit: handleEdit, onSettings: showSettings, showStatus, showProblem,

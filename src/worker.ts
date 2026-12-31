@@ -5,7 +5,7 @@ import sevenZipWasmUrl from '7z-wasm/7zz.wasm?url';
 import type { MapEdits } from './edits.ts';
 import { encodeStartBoxOption } from './format/startboxes.ts';
 import type { Point } from './frame.ts';
-import { buildMap, type MapPlan, planMap, reviewEdits } from './generate.ts';
+import { buildMap, identifyMap, type MapIdentity, type MapPlan, planMap, reviewEdits } from './generate.ts';
 import type { MapSettings } from './settings.ts';
 import { overviewSize, renderOverview } from './surface/textures.ts';
 import type { StartPosition } from './terrain/starts.ts';
@@ -17,7 +17,7 @@ export type WorkerRequest =
   | { readonly type: 'plan'; readonly settings: MapSettings; readonly edits: MapEdits }
   | { readonly type: 'build' };
 
-export interface MapPreview {
+export interface MapPreview extends Pick<MapIdentity, 'mapName' | 'baseName'> {
   readonly width: number;
   readonly height: number;
   /** Row-major RGBA. */
@@ -55,10 +55,11 @@ async function createPreview(settings: MapSettings, edits: MapEdits): Promise<Ma
   const { terrain, resources, features, painter } = plan;
   const { width, height } = overviewSize(settings.width, settings.length, PREVIEW_PIXELS);
   const { data } = renderOverview(painter, width, height);
+  const { mapName, baseName } = identifyMap(plan);
   const pixels = new Uint8ClampedArray(width * height * 4).fill(255);
   for (let i = 0; i < width * height; i++) pixels.set(data.subarray(i * 3, i * 3 + 3), i * 4);
   return {
-    width, height, pixels,
+    mapName, baseName, width, height, pixels,
     widthElmos: terrain.frame.widthElmos,
     lengthElmos: terrain.frame.lengthElmos,
     starts: terrain.starts,

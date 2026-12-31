@@ -26,6 +26,7 @@ Make a map for [Beyond All Reason](https://www.beyondallreason.info/) in your br
   generates around it
 - Every team gets the same terrain, metal and geothermal vents, unless you decide otherwise
 - Each map is checked for reachable metal and usable bases before it is saved
+- Play it with friends: the generator writes the file that you host the game with
 - Runs entirely on your computer: no account, no upload, no server
 
 ## Maps in the game
@@ -100,13 +101,60 @@ mv ~/Downloads/procedural_*.sd7 ~/.local/state/"Beyond All Reason"/maps/
 
 ### Multiplayer
 
+One of you can host a game directly, without a server. Your start boxes are set up by the file you host with.
+
+1. Under *Play with friends*, enter the player names, one team per line. The first player is the host. Names can have
+   letters, digits and `_`.
+2. Download the map and the host file. If you change the map later, download both again.
+3. Send the `.sd7` to everyone. It belongs in the [maps folder](#2-copy-it-into-the-maps-folder) of every player.
+4. Everyone starts Beyond All Reason once, so that it updates itself, and closes it again.
+5. The host starts the game with the first command below, then the others join with the second. They put in their own
+   name, exactly as in the host file, and the host's address.
+
+```powershell
+# Windows PowerShell: first these two lines, for the host and for everyone else
+cd "$env:LOCALAPPDATA\Programs\Beyond-All-Reason\data"
+$engine = (Get-ChildItem engine\*\spring.exe | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
+
+# The host
+& $engine --isolation --write-dir "$PWD" "$HOME\Downloads\procedural_abc123_host.txt"
+
+# Everyone else
+& $engine --isolation --write-dir "$PWD" spring://Bob@192.168.1.20
+```
+
+```bash
+# Linux AppImage: first these two lines, for the host and for everyone else
+cd ~/.local/state/"Beyond All Reason"
+engine=$(ls -td engine/*/spring | head -n 1)
+
+# The host
+"$engine" --isolation --write-dir "$PWD" ~/Downloads/procedural_abc123_host.txt
+
+# Everyone else
+"$engine" --isolation --write-dir "$PWD" spring://Bob@192.168.1.20
+```
+
+In the same network, the host's address is the IPv4 address that `ipconfig` (Windows) or `ip addr` (Linux) shows. Over the
+internet, the host forwards UDP port 8452 in the router and gives out their public address. A VPN such as Tailscale or
+ZeroTier works without changing the router; use the address it shows for the host. If a firewall asks, allow the game.
+
+With more than two teams, the game deals out the start boxes at random.
+
+This was tested with four players on Linux. Windows uses the same engine and options, but nobody has reported back yet;
+[tell us](https://github.com/leopck/beyond-all-reason-map-generator/issues) how it went.
+
+| What happens | Why |
+|---|---|
+| `Dependent archive "..." not found` | The map is missing in the maps folder, or it is a different version of it |
+| You are a spectator and your name starts with `~` | Your name is not spelled as in the host file |
+| The game does not connect and closes after 30 seconds | The host is not running yet, the address is wrong, or a firewall or router blocks UDP port 8452 |
+| `client version ... mismatch` | Someone has a different engine version; start Beyond All Reason once so that it updates |
+
 BAR's official servers only offer published maps, so a map you made here will not be there. A new map has to go through
 BAR's [review](https://github.com/beyond-all-reason/maps-metadata/wiki/Adding-or-updating-a-created-map-in-the-game)
-first.
-
-To play with friends, host your own server, for example a
-[SPADS LAN server](https://github.com/Yaribz/SPADS/wiki/Beyond-All-Reason-offline-LAN-server-guide), and give the server
-and every player the same `.sd7`. This has not been tested yet; reports are welcome.
+first. For a permanent server of your own with a lobby, there is the
+[SPADS LAN server](https://github.com/Yaribz/SPADS/wiki/Beyond-All-Reason-offline-LAN-server-guide).
 
 ## Make it yours
 
@@ -279,8 +327,9 @@ share the project file.
 Map files cannot contain start boxes. Two-team maps are made for the game's default boxes: the west and east edges, or
 the north and south edges if the map is longer than wide. If you did not draw your own, there is nothing to set up.
 
-Four-team maps and boxes that you drew have to be set in the lobby:
+Four-team maps and boxes that you drew have to be set for each game:
 
+- For a game that you [host yourself](#multiplayer), the host file has them already.
 - In a skirmish, drag the boxes on the lobby's small map until they match the ones in the generator. For four teams with
   the default boxes, choose **4 Corners** with 26 percent.
 - On a server, press **Copy start box command** in the generator and paste the text into the battle chat. It sets the

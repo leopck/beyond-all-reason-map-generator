@@ -34,7 +34,6 @@ export interface MapPlan {
 
 export interface BuiltMap {
   readonly fileName: string;
-  /** The name lobbies and start scripts use: the map name followed by its version. */
   readonly mapName: string;
   readonly archive: Uint8Array;
   readonly report: MapReport;
@@ -102,14 +101,26 @@ function computeVersion({ settings, edits }: MapPlan): string {
   return hashString(`${GENERATOR_REVISION}${canonical}${edited}`).toString(36).padStart(7, '0').slice(-6);
 }
 
+export interface MapIdentity {
+  readonly name: string;
+  readonly version: string;
+  /** The name lobbies and start scripts use: the map name followed by its version. */
+  readonly mapName: string;
+  /** Start of every file name that belongs to the map. */
+  readonly baseName: string;
+}
+
+export function identifyMap(plan: MapPlan): MapIdentity {
+  const name = plan.settings.name.trim();
+  const version = computeVersion(plan);
+  return { name, version, mapName: `${name} ${version}`, baseName: `${name}_${version}`.toLowerCase().replace(/[^a-z0-9]+/g, '_') };
+}
+
 /** Paints, encodes, checks and packs the map. Throws InvalidMapError instead of returning a broken one. */
 export async function buildMap(
   plan: MapPlan, createSevenZip: SevenZipFactory, onProgress: ProgressListener = () => {},
 ): Promise<BuiltMap> {
-  const { settings } = plan;
-  const name = settings.name.trim();
-  const version = computeVersion(plan);
-  const baseName = `${name}_${version}`.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+  const { name, version, mapName, baseName } = identifyMap(plan);
   const files = createMapFiles(plan, name, version, baseName, onProgress);
   onProgress('checking', 0);
   const report = inspectMap(files, plan.terrain, listOwnParts(plan), needsLandRoutes(plan));
@@ -117,7 +128,7 @@ export async function buildMap(
   onProgress('packing', 0);
   const archive = await packArchive(files, createSevenZip);
   onProgress('done', 1);
-  return { fileName: `${baseName}.sd7`, mapName: `${name} ${version}`, archive, report };
+  return { fileName: `${baseName}.sd7`, mapName, archive, report };
 }
 
 function createMapFiles(

@@ -101,6 +101,7 @@ canvas.editing { cursor: crosshair; touch-action: none; }
 
 .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
 .wide { width: 100%; }
+textarea { display: block; width: 100%; margin-bottom: 8px; resize: vertical; }
 .check { display: flex; align-items: baseline; gap: 6px; margin-bottom: 8px; font-size: 12px; }
 .range-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; font-size: 12px; }
 .range-fields input { width: 100%; }
@@ -129,7 +130,7 @@ fieldset label {
 fieldset output { color: var(--text); font-variant-numeric: tabular-nums; }
 fieldset input, fieldset select { grid-column: 1 / -1; width: 100%; }
 
-input[type='text'], input[type='number'], select, button {
+input[type='text'], input[type='number'], select, textarea, button {
   padding: 6px 8px;
   color: var(--text);
   background: var(--field);

@@ -47,6 +47,15 @@ axis, so the website snaps to those. The game does not read `mapconfig/map_start
 **Key case.** BAR widgets include `mapinfo.lua` and look up lower-case keys, so the file ends with the `lowerkeys`
 function that published maps use.
 
+## Hosting without a lobby
+
+The engine hosts a game itself when it is started with a script that has `IsHost=1`, and joins one when it is started with
+`spring://name@address` (`rts/System/SpringApp.cpp` in Recoil). `src/format/host-file.ts` writes that script.
+
+- `HostIP` has to be `0.0.0.0`. The default, `localhost`, accepts nobody else.
+- `GameType=rapid://byar:test` is what BAR's launcher downloads, so the file does not depend on the game version.
+- A name that is not in the script joins as a spectator.
+
 ## Terrain
 
 Measured on twelve published maps, 69 to 91 % of the surface is flatter than 15 degrees, 0.4 to 9 % is steeper than
