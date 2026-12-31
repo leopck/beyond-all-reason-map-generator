@@ -8,6 +8,7 @@ Make a map for [Beyond All Reason](https://www.beyondallreason.info/) in your br
 
 [![CI](https://github.com/leopck/beyond-all-reason-map-generator/actions/workflows/ci.yml/badge.svg)](https://github.com/leopck/beyond-all-reason-map-generator/actions/workflows/ci.yml)
 [![Open the generator](https://img.shields.io/badge/open_the-generator-2f81f7)](https://leopck.github.io/beyond-all-reason-map-generator/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2f81f7)](LICENSE)
 
 **[Open the generator](https://leopck.github.io/beyond-all-reason-map-generator/)** ·
 [Tutorial](#tutorial) ·
@@ -353,7 +354,11 @@ npm run check    # types
 npm test         # file formats, all layouts and the map checks
 ```
 
-## Credits
+## License
 
-The code is yours to use. Beyond All Reason and its models belong to the
-[Beyond All Reason team](https://github.com/beyond-all-reason); this project is not affiliated with them.
+[MIT](LICENSE). Maps are packed with [7-Zip](https://www.7-zip.org/) through
+[7z-wasm](https://github.com/use-strict/7z-wasm), which has its
+[own license](https://github.com/use-strict/7z-wasm/blob/master/License.txt).
+
+Beyond All Reason and its models belong to the [Beyond All Reason team](https://github.com/beyond-all-reason); this
+project is not affiliated with them.

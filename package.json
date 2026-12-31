@@ -2,6 +2,7 @@
   "name": "bar-map-generator",
   "private": true,
   "version": "1.0.0",
+  "license": "MIT",
   "type": "module",
   "description": "Procedural map generator for Beyond All Reason. Writes a playable .sd7 in the browser or from the command line.",
   "engines": {
