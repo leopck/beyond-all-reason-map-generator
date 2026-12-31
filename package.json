@@ -1,22 +1,26 @@
 {
   "name": "bar-map-generator",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
-  "description": "Procedural map generator for Beyond All Reason (BAR / Spring RTS SMF). Pure client-side JS; outputs a playable .sd7 via in-browser WASM MapConv.",
+  "description": "Procedural map generator for Beyond All Reason. Writes a playable .sd7 in the browser or from the command line.",
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview --host"
+    "build": "tsc && vite build",
+    "preview": "vite preview --host",
+    "check": "tsc",
+    "test": "node --test 'test/*.test.ts'",
+    "generate": "node src/cli.ts"
   },
   "dependencies": {
-    "jszip": "^3.10.1",
-    "pako": "^2.1.0",
-    "simplex-noise": "^4.0.3"
+    "7z-wasm": "^1.2.0"
   },
   "devDependencies": {
-    "@types/pako": "^2.0.4",
-    "typescript": "^5.6.3",
-    "vite": "^5.4.10"
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
   }
 }

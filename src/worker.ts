@@ -1,0 +1,88 @@
+/** Plans, previews and builds maps off the main thread. */
+
+import SevenZip from '7z-wasm';
+import sevenZipWasmUrl from '7z-wasm/7zz.wasm?url';
+import { encodeStartBoxOption } from './format/startboxes.ts';
+import type { Point } from './frame.ts';
+import { buildMap, type MapPlan, planMap } from './generate.ts';
+import type { MapSettings } from './settings.ts';
+import { overviewSize, renderOverview } from './surface/textures.ts';
+import { computeStartBoxes, type StartBox, type StartPosition } from './terrain/starts.ts';
+import type { MapReport } from './validate.ts';
+
+const PREVIEW_PIXELS = 1024;
+
+export type WorkerRequest = { readonly type: 'plan'; readonly settings: MapSettings } | { readonly type: 'build' };
+
+export interface MapPreview {
+  readonly width: number;
+  readonly height: number;
+  /** Row-major RGBA. */
+  readonly pixels: Uint8ClampedArray<ArrayBuffer>;
+  readonly widthElmos: number;
+  readonly lengthElmos: number;
+  readonly starts: readonly StartPosition[];
+  readonly startBoxes: readonly StartBox[];
+  readonly startBoxOption: string;
+  readonly metalSpots: readonly Point[];
+  readonly vents: readonly Point[];
+  readonly features: readonly Point[];
+  readonly milliseconds: number;
+}
+
+export type WorkerResponse =
+  | { readonly type: 'planned'; readonly preview: MapPreview }
+  | { readonly type: 'progress'; readonly stage: string; readonly fraction: number }
+  | { readonly type: 'built'; readonly fileName: string; readonly archive: Uint8Array<ArrayBuffer>; readonly report: MapReport }
+  | { readonly type: 'failed'; readonly message: string };
+
+let plan: MapPlan | undefined;
+
+function respond(response: WorkerResponse, transfer: Transferable[] = []): void {
+  self.postMessage(response, { transfer });
+}
+
+async function createPreview(settings: MapSettings): Promise<MapPreview> {
+  const started = performance.now();
+  plan = undefined;
+  plan = planMap(settings);
+  const { terrain, resources, features, painter } = plan;
+  const { width, height } = overviewSize(settings.width, settings.length, PREVIEW_PIXELS);
+  const { data } = renderOverview(painter, width, height);
+  const pixels = new Uint8ClampedArray(width * height * 4).fill(255);
+  for (let i = 0; i < width * height; i++) pixels.set(data.subarray(i * 3, i * 3 + 3), i * 4);
+  return {
+    width, height, pixels,
+    widthElmos: terrain.frame.widthElmos,
+    lengthElmos: terrain.frame.lengthElmos,
+    starts: terrain.starts,
+    startBoxes: computeStartBoxes(terrain.frame),
+    startBoxOption: await encodeStartBoxOption(terrain.frame, settings.playersPerTeam),
+    metalSpots: resources.metalSpots,
+    vents: resources.vents,
+    features: features.map(({ x, z }) => ({ x, z })),
+    milliseconds: performance.now() - started,
+  };
+}
+
+async function handle(request: WorkerRequest): Promise<void> {
+  if (request.type === 'plan') {
+    const preview = await createPreview(request.settings);
+    respond({ type: 'planned', preview }, [preview.pixels.buffer]);
+    return;
+  }
+  if (!plan) throw new Error('there is no map to build yet');
+  const map = await buildMap(
+    plan,
+    (options) => SevenZip({ ...options, locateFile: () => sevenZipWasmUrl }),
+    (stage, fraction) => respond({ type: 'progress', stage, fraction }),
+  );
+  const archive = new Uint8Array(map.archive);
+  respond({ type: 'built', fileName: map.fileName, archive, report: map.report }, [archive.buffer]);
+}
+
+self.onmessage = ({ data }: MessageEvent<WorkerRequest>): void => {
+  handle(data).catch((error: unknown) => {
+    respond({ type: 'failed', message: error instanceof Error ? error.message : String(error) });
+  });
+};

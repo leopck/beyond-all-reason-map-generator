@@ -1,11 +1,7 @@
 node_modules
 dist
-dist-ssr
 *.local
+*.sd7
 .DS_Store
 .vscode/*
 !.vscode/extensions.json
-# WASM build artifacts (committed under public/ once built)
-emsdk
-SpringMapConvNG
-*.wasm.tmp

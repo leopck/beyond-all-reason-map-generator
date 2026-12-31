@@ -1,121 +1,75 @@
-# BAR Procedural Map Generator
+# BAR Map Generator
 
-> NOTE: The map generated has several bugs but the maps does generate and load into the game and it is playable but bugs are shown here
-> 
-> NOTE: The generator's tuner knobs for things like the tree placement or the metal points are not optimized, it's placed randomly too causing weird issues.
+Generates maps for [Beyond All Reason](https://www.beyondallreason.info/) and saves them as a ready-to-play
+`.sd7`. Everything runs in your browser; there is no server and no external map compiler.
 
-Goal: Generate playable [Beyond All Reason](https://www.beyondallreason.info/) (Spring/Recoil
-engine) maps in your browser, then compile them to a ready-to-play `.sd7` with one click.
+![Generated temperate map in the game](docs/temperate.jpg)
 
-The app draws terrain, water, metal spots, start boxes, trees and grass from a set of
-tunable knobs, previews them live, and produces a real BAR map that loads in-game —
-terrain, textures, 3D trees, grass, metal, geo and a lobby preview included.
+| | |
+|---|---|
+| ![Desert canyons](docs/desert.jpg) | ![Alien islands](docs/alien.jpg) |
+| ![Lunar craters](docs/lunar.jpg) | ![Volcanic canyons](docs/volcanic.jpg) |
 
-Website generator:
-![website](./docs/web.png)
+## Use it
 
-Game loaded map:
-![map game](./docs/game01.png)
-
----
-
-## Quick start (Docker — recommended)
-
-Everything (the SMF compiler, the website, the validator, the map scaffold) is baked
-into one image. You only need Docker — it's a single app, no orchestration required.
-
-```bash
-docker build -t bar-map-generator .
-docker run --rm -p 8100:8100 bar-map-generator
-# open http://localhost:8100
-```
-
-Want it to run in the background and restart on reboot?
-
-```bash
-docker run -d --restart unless-stopped -p 8100:8100 --name bargen bar-map-generator
-```
-
-Generate a map, tweak the knobs (or hit 🎲 **Randomize**), then click
-**⬇ Download .sd7 (playable)**. Drop the file into your BAR maps folder
-(`…/Beyond-All-Reason/data/maps/`) and it appears in the map list.
-
-> The first build takes a few minutes — it compiles SpringMapConvNG from source and
-> installs dependencies. Subsequent builds are cached and fast.
-
----
-
-## Quick start (local dev)
-
-For working on the frontend with hot-reload (no `.sd7` compilation):
+Needs [Node.js](https://nodejs.org/) 24 or newer.
 
 ```bash
 npm install
-npm run dev        # Vite dev server with live preview
+npm run dev        # open the printed address
 ```
 
-To get the **one-click `.sd7` compile**, you need the backend, which needs the native
-SMF compiler and a few tools. The Docker image is the easy path; to run the backend
-bare-metal see [docs/deployment.md](docs/deployment.md).
+Choose a layout and biome, then **Download .sd7**. Put the file into the `maps` folder of your Beyond All
+Reason data directory and restart the lobby.
+
+With Docker:
 
 ```bash
-npm run build      # produces dist/
-node server.js     # serves dist/ + POST /api/compile  (needs COMPILER, SCAFFOLD, … env)
+docker build -t bar-map-generator .
+docker run --rm -p 8100:8100 bar-map-generator   # http://localhost:8100
 ```
 
----
+`npm run build` writes the site to `dist/`, which any static web server can host.
 
-## What you can tune
+### Command line
 
-| Group | Knobs |
+```bash
+npm run generate -- --seed 42 --layout canyons --biome desert --width 12 --length 16 --out ./maps
+npm run generate -- --help
+```
+
+The command prints a report with the map's name, its metal spots and any problems.
+
+## Settings
+
+| Setting | Meaning |
 |---|---|
-| **Core** | seed, map name, map size (6×6 … 32×32) |
-| **Symmetry & fairness** | symmetry (mirror/rotate/flip/…), team count, start-box layout, resource-symmetry lock |
-| **Terrain** | type (land / water / islands / mixed / metal / air), biome (temperate / desert / arctic / volcanic / alien / lunar), water amount |
-| **Relief** | difficulty, mountain height, erosion, choke points, detail noise |
-| **Resources** | metal density & distribution, geovents, **wind energy**, **tidal energy** |
-| **Features** | tree / rock / grass coverage |
-| **Advanced** | noise octaves / frequency / persistence / lacunarity |
+| `layout` | `plains`, `mesas`, `canyons`, `lakes`, `islands` or `craters` |
+| `biome` | `temperate`, `desert`, `arctic`, `volcanic`, `alien` or `lunar` |
+| `width`, `length` | Map size, even numbers from 8 to 32 |
+| `teams`, `playersPerTeam` | 2 or 4 teams of 1 to 8 players |
+| `symmetry` | `rotate` or `mirror`; every team gets the same terrain and resources |
+| `relief`, `plateaus`, `ramps`, `water` | 0 to 1; 0.5 keeps the layout's own value |
+| `metal`, `ventsPerTeam` | Metal spots and geothermal vents |
+| `minWind`, `maxWind`, `tidal` | Energy from wind and tidal generators |
+| `trees`, `rocks`, `grass` | Scenery, 0 to 1 |
 
-🎲 **Randomize** rolls the whole set within ranges proven (against real BAR maps) to
-produce playable terrain — it never yields a crumpled or barren map.
+The same settings always give the same map. The map's name ends in six characters that change with every
+setting, so the game never shows a cached older version.
 
----
+## Start boxes
 
-## How it works (in one breath)
+A map file cannot contain start boxes. Without any from the lobby, the game uses the west and east fifth of the
+map, or the north and south fifth if the map is longer than wide. Two-team bases are placed to fit those strips.
 
-The **browser** generates every source layer (heightmap, color texture, metalmap,
-typemap, minimap, splat distribution) plus the Lua configs, zips them, and POSTs to the
-**server**. The server runs **SpringMapConvNG** to compile the binary `.smf`/`.smt`,
-assembles the archive **on top of the official BAR `map_blueprint` scaffold** (so the
-structure matches a real map exactly), validates it with **spring-map-parser**, and
-streams back a playable `.sd7`.
+Four-team maps have their bases in the corners and need boxes from the lobby. The website and the command line
+both give you the value for the `mapmetadata_startboxes_set` game option.
 
-Full details: [docs/architecture.md](docs/architecture.md) ·
-[docs/pipeline.md](docs/pipeline.md) · [docs/map-format.md](docs/map-format.md)
+## What is checked
 
----
+Before a map is saved, its files are read back and checked with the game's own rules: the engine's slope formula
+for vehicles, BAR's method for finding metal spots, dry and usable start positions with three metal spots each,
+level ground under every extractor, and one ground tile per map cell. A map that fails is not saved.
 
-## Repository layout
-
-```
-src/                     frontend (TypeScript, Vite)
-  gen/                   generation: heightmap, metal, features, texture, splat …
-  export/                emit layers + Lua (bundle.ts, lua.ts, png.ts)
-  ui/                    knob panel + live preview
-server.js                Node backend: /api/compile  (no npm deps)
-validate.mjs             closed-loop validator (spring-map-parser)
-Dockerfile               multi-stage build of the whole system
-docker/                  scaffold build script + validator package.json
-docs/                    architecture / pipeline / map-format / deployment
-```
-
----
-
-## License & assets
-
-Code is yours to use. The map **scaffold** (FeaturePlacer gadget, the fir-tree model,
-the splat material textures) comes from
-[beyond-all-reason/map_blueprint](https://github.com/beyond-all-reason/map_blueprint)
-and is fetched at build time — see that repo for its asset licensing. The SMF compiler
-is [tizbac/SpringMapConvNG](https://github.com/tizbac/SpringMapConvNG).
+`npm test` covers the file formats, all layouts and these checks. How maps are built and which engine and game
+files the rules come from is described in [docs/map-format.md](docs/map-format.md).

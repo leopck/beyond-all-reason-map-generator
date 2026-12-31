@@ -3,10 +3,31 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>BAR Procedural Map Generator</title>
+    <title>BAR Map Generator</title>
   </head>
   <body>
-    <div id="app"></div>
+    <header class="topbar">
+      <h1>BAR Map Generator</h1>
+      <button id="randomize" type="button">Randomize</button>
+    </header>
+    <main class="layout">
+      <form class="panel" id="settings" autocomplete="off"></form>
+      <section class="panel view" aria-label="Preview">
+        <div class="toggles" id="toggles"></div>
+        <div class="canvas-wrap"><canvas id="preview"></canvas></div>
+        <p class="status" id="status" role="status"></p>
+      </section>
+      <section class="panel" aria-label="Download">
+        <h2>Map</h2>
+        <dl class="facts" id="facts"></dl>
+        <button id="download" type="button" class="primary" disabled>Download .sd7</button>
+        <progress id="progress" max="1" value="0" hidden></progress>
+        <p class="hint">Put the file into the <code>maps</code> folder of your Beyond All Reason data directory and restart the lobby.</p>
+        <h2>Start boxes</h2>
+        <p class="hint" id="box-hint"></p>
+        <button id="copy-boxes" type="button" disabled>Copy start box option</button>
+      </section>
+    </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
