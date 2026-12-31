@@ -109,7 +109,7 @@ and every player the same `.sd7`. This has not been tested yet; reports are welc
 
 ## Make it yours
 
-![Placing metal and a vent, raising a hill, digging a lake, then randomizing around them](docs/editing.gif)
+![Placing metal and a vent, moving a start position, widening its start box, shaping the ground, then randomizing around it all](docs/editing.gif)
 
 What you place or shape stays exactly where it is. Change a setting or press **Randomize** and everything else is
 generated again around it, so you can start with your own ideas or adjust a map you already like.
