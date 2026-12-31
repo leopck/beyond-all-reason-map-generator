@@ -1,10 +1,11 @@
 import type { Frame } from '../frame.ts';
 import { computeStartBoxes } from '../terrain/starts.ts';
+import { encodeBase64 } from './base64.ts';
 
 /** Start boxes use a 0 to 200 scale along both axes, as in BAR's maps-metadata repository. */
 const BOX_SCALE = 200;
 
-/** One entry of maps-metadata's startboxesSet; two points span a rectangle. */
+/** The boxes for one number of teams, as in maps-metadata; two points span a rectangle. */
 export interface StartBoxArrangement {
   readonly startboxes: { readonly poly: { readonly x: number; readonly y: number }[] }[];
   readonly maxPlayersPerStartbox: number;
@@ -22,12 +23,13 @@ function createStartBoxArrangement(frame: Frame, playersPerTeam: number): StartB
 }
 
 /**
- * Value for BAR's mapmetadata_startboxes_set game option: base64url(zlib(json)), keyed by team count.
- * A map archive cannot carry start boxes itself; the lobby has to send them.
+ * Value for BAR's mapmetadata_startbox_override game option: base64url(zlib(json)). BAR's servers let
+ * players set this one; they fill in mapmetadata_startboxes_set themselves for published maps. A map
+ * archive cannot carry start boxes.
  */
 export async function encodeStartBoxOption(frame: Frame, playersPerTeam: number): Promise<string> {
-  const set = { [frame.teamCount]: createStartBoxArrangement(frame, playersPerTeam) };
-  const stream = new Blob([JSON.stringify(set)]).stream().pipeThrough(new CompressionStream('deflate'));
+  const arrangement = JSON.stringify(createStartBoxArrangement(frame, playersPerTeam));
+  const stream = new Blob([arrangement]).stream().pipeThrough(new CompressionStream('deflate'));
   const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
-  return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+  return encodeBase64(bytes).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 }

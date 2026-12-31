@@ -83,9 +83,9 @@ test('default boxes match the 20 % strips the game falls back to', () => {
 test('the start box option decodes to one box per team on the 0 to 200 scale', async () => {
   const option = await encodeStartBoxOption(new Frame({ width: 10, length: 10, teams: 4, symmetry: 'rotate' }), 2);
   assert.match(option, /^[A-Za-z0-9_-]+$/);
-  const set = JSON.parse(inflateSync(Buffer.from(option, 'base64url')).toString()) as Record<string, StartBoxArrangement>;
-  assert.equal(set['4'].startboxes.length, 4);
-  assert.deepEqual(set['4'].startboxes[2].poly, [{ x: 148, y: 148 }, { x: 200, y: 200 }]);
+  const { startboxes } = JSON.parse(inflateSync(Buffer.from(option, 'base64url')).toString()) as StartBoxArrangement;
+  assert.equal(startboxes.length, 4);
+  assert.deepEqual(startboxes[2].poly, [{ x: 148, y: 148 }, { x: 200, y: 200 }]);
 });
 
 test('settings that cannot produce a map are rejected with a reason', () => {
