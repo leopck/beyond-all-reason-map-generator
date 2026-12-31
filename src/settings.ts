@@ -70,6 +70,9 @@ export const DEFAULT_SETTINGS: Readonly<MapSettings> = {
   tidal: 18,
 };
 
+/** Heights of black and white in a loaded height map until the user chooses others, in elmos; water is at 0. */
+export const DEFAULT_HEIGHT_RANGE = { lowest: 20, highest: 300 } as const;
+
 const UNIT_KNOBS = ['relief', 'plateaus', 'water', 'ramps', 'metal', 'trees', 'rocks', 'grass'] as const;
 
 export class InvalidSettingsError extends Error {

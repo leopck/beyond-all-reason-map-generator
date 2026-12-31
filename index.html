@@ -27,11 +27,13 @@
     <main class="layout">
       <form class="panel" id="settings" autocomplete="off"></form>
       <section class="panel view" aria-label="Preview">
-        <div class="toggles" id="toggles"></div>
+        <div class="toolbar" id="toolbar" role="group" aria-label="Edit the map"></div>
+        <p class="hint" id="tool-hint"></p>
         <div class="canvas-wrap"><canvas id="preview"></canvas></div>
+        <div class="toggles" id="toggles"></div>
         <p class="status" id="status" role="status"></p>
       </section>
-      <section class="panel" aria-label="Download">
+      <section class="panel" aria-label="Download and edits">
         <h2>Map</h2>
         <dl class="facts" id="facts"></dl>
         <button id="download" type="button" class="primary" disabled>Download .sd7</button>
@@ -40,6 +42,32 @@
           Put the file into the <code>maps</code> folder of your Beyond All Reason data directory and restart the lobby.
           <a href="https://github.com/leopck/beyond-all-reason-map-generator#2-copy-it-into-the-maps-folder">Where is that folder?</a>
         </p>
+        <ul class="findings" id="findings" aria-label="Warnings"></ul>
+        <h2>Your edits</h2>
+        <p class="hint" id="edit-summary"></p>
+        <div class="buttons">
+          <button id="undo" type="button">Undo</button>
+          <button id="clear-edits" type="button">Clear all</button>
+        </div>
+        <label class="check"><input id="fill-resources" type="checkbox" checked /> Add generated metal and vents around mine</label>
+        <button id="keep-all" type="button" class="wide">Keep all metal and vents</button>
+        <h2>Height map</h2>
+        <div class="buttons">
+          <button id="load-heights" type="button">Upload</button>
+          <button id="save-heights" type="button">Download</button>
+        </div>
+        <input id="heights-file" type="file" accept="image/*" hidden />
+        <div class="range-fields" id="height-range" hidden>
+          <label>Black is <input id="lowest" type="number" step="10" /></label>
+          <label>White is <input id="highest" type="number" step="10" /></label>
+          <p class="hint">Heights in elmos. Water is at 0; a plateau is about 125 higher than the ground.</p>
+        </div>
+        <h2>Project</h2>
+        <div class="buttons">
+          <button id="save-project" type="button">Save</button>
+          <button id="open-project" type="button">Open</button>
+        </div>
+        <input id="project-file" type="file" accept=".json,application/json" hidden />
         <h2>Start boxes</h2>
         <p class="hint" id="box-hint"></p>
         <button id="copy-boxes" type="button" disabled>Copy start box option</button>

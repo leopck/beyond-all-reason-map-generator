@@ -97,7 +97,7 @@ export class TankRegions {
 
   /** Area of a region as a fraction of the map. */
   areaFraction(region: number): number {
-    return this.regions.areas[region] / this.regions.labels.length;
+    return region === 0 ? 0 : this.regions.areas[region] / this.regions.labels.length;
   }
 
   /** Every region number covering at least the given fraction of the map. */

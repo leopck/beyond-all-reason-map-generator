@@ -5,6 +5,7 @@ import { encodeDds } from './format/dds.ts';
 import {
   createTileFile, encodeMapFile, MINIMAP_PIXELS, TILE_BYTES, TILE_FILE_HEADER_BYTES, TILE_PIXELS, writeTile,
 } from './format/smf.ts';
+import { hasEdits, hashEdits, type MapEdits, NO_EDITS } from './edits.ts';
 import { ELMOS_PER_HALF_CELL } from './frame.ts';
 import { type Feature, placeFeatures } from './placement/features.ts';
 import { placeResources, type Resources } from './placement/resources.ts';
@@ -16,12 +17,14 @@ import { GroundPainter } from './surface/painter.ts';
 import {
   renderDetailTexture, renderGrassMap, renderNormalMap, renderOverview, renderSpecularMap, renderSplatDistribution,
 } from './surface/textures.ts';
+import { LAYOUT_DEFINITIONS } from './terrain/layouts.ts';
 import { createTerrain, type Terrain } from './terrain/terrain.ts';
-import { inspectMap, type MapReport } from './validate.ts';
+import { type Finding, findPlayabilityIssues, inspectMap, type MapReport, type OwnParts } from './validate.ts';
 
 /** Everything decided about a map before any texture is painted. */
 export interface MapPlan {
   readonly settings: MapSettings;
+  readonly edits: MapEdits;
   readonly biome: Biome;
   readonly terrain: Terrain;
   readonly resources: Resources;
@@ -60,20 +63,42 @@ function getMaterials(): Materials {
   return sharedMaterials;
 }
 
-export function planMap(settings: MapSettings): MapPlan {
+export function planMap(settings: MapSettings, edits: MapEdits = NO_EDITS): MapPlan {
   validateSettings(settings);
   const biome = BIOME_DEFINITIONS[settings.biome];
-  const terrain = createTerrain(settings);
-  const resources = placeResources(terrain, settings);
-  const features = placeFeatures(terrain, resources, biome, settings);
+  const terrain = createTerrain(settings, edits);
+  const resources = placeResources(terrain, settings, edits);
+  const features = placeFeatures(terrain, resources, biome, settings, !hasEdits(edits));
   const painter = new GroundPainter(terrain, resources, biome, getMaterials(), settings.seed);
-  return { settings, biome, terrain, resources, features, painter };
+  return { settings, edits, biome, terrain, resources, features, painter };
 }
 
-/** Six characters that change with any setting or generator revision, so the game never shows a cached map. */
-function computeVersion(settings: MapSettings): string {
+function listOwnParts({ edits, terrain, resources }: MapPlan): OwnParts {
+  return {
+    metalSpots: resources.ownMetalSpots, vents: resources.ownVents,
+    isSculpted: terrain.isSculpted, fillResources: edits.fillResources,
+  };
+}
+
+/** Whether the layout promises tanks a way between all bases. */
+function needsLandRoutes({ settings }: MapPlan): boolean {
+  return LAYOUT_DEFINITIONS[settings.layout].isLandConnected;
+}
+
+/** What the user's own edits make harder to play, before the map is built. */
+export function reviewEdits(plan: MapPlan): Finding[] {
+  if (!hasEdits(plan.edits)) return [];
+  const { terrain: { heights, tankRegions, starts }, resources: { metalSpots } } = plan;
+  return findPlayabilityIssues(
+    { heights, regions: tankRegions, starts, metalSpots, needsLandRoutes: needsLandRoutes(plan) }, listOwnParts(plan),
+  );
+}
+
+/** Six characters that change with any setting, edit or generator revision, so the game never shows a cached map. */
+function computeVersion({ settings, edits }: MapPlan): string {
   const canonical = JSON.stringify(settings, Object.keys(settings).sort());
-  return hashString(`${GENERATOR_REVISION}${canonical}`).toString(36).padStart(7, '0').slice(-6);
+  const edited = hasEdits(edits) ? `/${hashEdits(edits)}` : '';
+  return hashString(`${GENERATOR_REVISION}${canonical}${edited}`).toString(36).padStart(7, '0').slice(-6);
 }
 
 /** Paints, encodes, checks and packs the map. Throws InvalidMapError instead of returning a broken one. */
@@ -82,11 +107,11 @@ export async function buildMap(
 ): Promise<BuiltMap> {
   const { settings } = plan;
   const name = settings.name.trim();
-  const version = computeVersion(settings);
+  const version = computeVersion(plan);
   const baseName = `${name}_${version}`.toLowerCase().replace(/[^a-z0-9]+/g, '_');
   const files = createMapFiles(plan, name, version, baseName, onProgress);
   onProgress('checking', 0);
-  const report = inspectMap(files, plan.terrain.starts);
+  const report = inspectMap(files, plan.terrain.starts, listOwnParts(plan), needsLandRoutes(plan));
   if (report.problems.length > 0) throw new InvalidMapError(report);
   onProgress('packing', 0);
   const archive = await packArchive(files, createSevenZip);

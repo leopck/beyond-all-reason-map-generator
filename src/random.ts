@@ -35,3 +35,13 @@ export function shuffle<T>(random: Random, items: T[]): T[] {
   }
   return items;
 }
+
+/** FNV-1a over the bits of every number, continuing from an earlier hash. */
+export function hashNumbers(values: Float32Array, start: number): number {
+  let hash = start ^ 0x811c9dc5;
+  for (const word of new Uint32Array(values.buffer, values.byteOffset, values.length)) {
+    hash = Math.imul(hash ^ word, 0x01000193);
+    hash ^= hash >>> 15;
+  }
+  return hash >>> 0;
+}

@@ -36,8 +36,9 @@ only steeper ground works as a cliff.
 (`common/upgets/api_resource_spot_finder.lua`). `mapconfig/map_metal_layout.lua` is only read when the metal map is
 empty.
 
-**Start boxes.** The game reads them from the `mapmetadata_startboxes_set` option
-(`luarules/gadgets/include/startbox_utilities.lua`). It does not read `mapconfig/map_startboxes.lua`.
+**Start boxes.** The game reads them from the options `mapmetadata_startbox_override`, one arrangement, and
+`mapmetadata_startboxes_set`, one per number of teams (`luarules/gadgets/include/startbox_utilities.lua`). BAR's
+servers let players set the first one. The game does not read `mapconfig/map_startboxes.lua`.
 
 **Grass.** The grass map in the `.smf` has one byte per 32 elmos: 0 for none, otherwise the size up to 254.
 
@@ -57,8 +58,21 @@ Measured on twelve published maps, 69 to 91 % of the surface is flatter than 15 
 4. The result is searched for areas that tanks cannot reach. They get a ramp, or are merged with a neighbouring level
    when no ramp fits. Islands stay islands.
 
+## Edits by hand
+
+`src/edits.ts` describes everything a user can fix in place. Regenerating keeps it:
+
+- Ground that was painted or loaded from a picture is a second height map with a weight per vertex. It is laid over the
+  generated heights, and the search for unreachable areas runs on the result.
+- A metal spot or vent on unsuitable ground makes the generator try again with level ground there. On good ground the
+  terrain stays as it was.
+- Start positions that end up on unusable ground move to the nearest good place in their start box.
+
+A fault that follows from an edit, such as an extractor on a slope the user drew, is a warning. The same fault without
+edits stops the map from being saved.
+
 ## Resources
 
 Each start position has three metal spots within 340 elmos, and the next ones are at least 780 elmos away. Every spot
-is worth 7.8, close to the 7 to 9 of most published maps. Spots outside naval maps are always reachable by tank from
-every start position.
+is worth 7.8, close to the 7 to 9 of most published maps. Generated spots outside naval maps are always reachable by
+tank from every start position.

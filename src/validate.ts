@@ -15,6 +15,10 @@ import { computeSlopeMap, TankRegions } from './terrain/passability.ts';
 /** units/ArmBuildings/LandEconomy/armmex.lua: maxslope, applied over the 40 elmos that UnitDef.cpp uses. */
 const EXTRACTOR_MAX_RISE = 40 * Math.tan((30 * Math.PI) / 180);
 const EXTRACTOR_HALF_SIZE = 32;
+/** units/ArmBuildings/LandEconomy/armgeo.lua: maxslope 20, maxwaterdepth 5 and a footprint of 5. */
+const PLANT_MAX_RISE = 40 * Math.tan((20 * Math.PI) / 180);
+const PLANT_HALF_SIZE = 40;
+const PLANT_MAX_DEPTH = 5;
 /** Published BAR maps keep 79 to 95 % of their surface below 15 degrees. */
 const FLAT_SLOPE = 1 - Math.cos((15 * Math.PI) / 180);
 const MIN_FLAT_FRACTION = 0.6;
@@ -22,6 +26,8 @@ const MIN_FLAT_FRACTION = 0.6;
 export interface MapReport {
   /** Reasons the map would not load or not be playable; empty for a good map. */
   readonly problems: readonly string[];
+  /** The same kind of fault where the user's own edits cause it; these do not stop the map from being saved. */
+  readonly warnings: readonly string[];
   readonly flatFraction: number;
   readonly metalSpotCount: number;
   readonly metalPerSpot: number;
@@ -38,7 +44,44 @@ interface ParsedMap {
   readonly featureCount: number;
 }
 
-export function inspectMap(files: readonly ArchiveFile[], starts: readonly Point[]): MapReport {
+/** The parts of a map that the user decided. */
+export interface OwnParts {
+  readonly metalSpots: readonly Point[];
+  readonly vents: readonly Point[];
+  readonly isSculpted: boolean;
+  /** Whether the user left it to the generator to give every base metal. */
+  readonly fillResources: boolean;
+}
+
+export const NO_OWN_PARTS: OwnParts = { metalSpots: [], vents: [], isSculpted: false, fillResources: true };
+
+/** Something that makes a map worse to play, and where. */
+export interface Finding {
+  readonly message: string;
+  readonly at?: Point;
+  /** Whether it follows from the user's own edits. */
+  readonly isOwn: boolean;
+}
+
+export interface Playground {
+  readonly heights: Grid;
+  readonly regions: TankRegions;
+  readonly starts: readonly Point[];
+  readonly metalSpots: readonly Point[];
+  /** Whether the layout promises that tanks can drive between all bases. */
+  readonly needsLandRoutes: boolean;
+}
+
+/** Checks everything that decides whether the bases and resources can be used. */
+export function findPlayabilityIssues(ground: Playground, own: OwnParts): Finding[] {
+  return [
+    ...checkStarts(ground, own), ...checkMetalSpots(ground, own), ...checkOwnVents(ground, own), ...checkRoutes(ground, own),
+  ];
+}
+
+export function inspectMap(
+  files: readonly ArchiveFile[], starts: readonly Point[], own: OwnParts = NO_OWN_PARTS, needsLandRoutes = false,
+): MapReport {
   const problems: string[] = [];
   const findFile = (extension: string): Uint8Array => {
     const file = files.find(({ path }) => path.endsWith(extension));
@@ -49,15 +92,17 @@ export function inspectMap(files: readonly ArchiveFile[], starts: readonly Point
   const spots = findMetalSpots(map.metal, map.squaresX / 2);
   const regions = new TankRegions(map.heights);
   const reachable = countLandReachable(spots, starts, regions);
-  checkStarts(map, starts, spots, regions, problems);
-  checkMetalSpots(map, spots, problems);
+  const findings = findPlayabilityIssues({ heights: map.heights, regions, starts, metalSpots: spots, needsLandRoutes }, own);
+  const warnings = findings.filter(({ isOwn }) => isOwn).map(({ message }) => message);
+  problems.push(...findings.filter(({ isOwn }) => !isOwn).map(({ message }) => message));
 
   const slopes = computeSlopeMap(map.heights).data;
   const flatFraction = countWhere(slopes, (slope) => slope <= FLAT_SLOPE) / slopes.length;
-  if (flatFraction < MIN_FLAT_FRACTION) problems.push(`only ${Math.round(flatFraction * 100)} % of the ground is flat enough to build on`);
+  if (flatFraction < MIN_FLAT_FRACTION) (own.isSculpted ? warnings : problems).push(`only ${Math.round(flatFraction * 100)} % of the ground is flat enough to build on`);
   const worths = spots.map(({ worth }) => worth);
   return {
     problems,
+    warnings,
     flatFraction,
     metalSpotCount: spots.length,
     metalPerSpot: worths.length > 0 ? Math.min(...worths) : 0,
@@ -172,38 +217,78 @@ function countLandReachable(spots: readonly Point[], starts: readonly Point[], r
   return spots.filter((spot) => home.has(regions.regionAt(spot.x, spot.z))).length;
 }
 
-function checkStarts(
-  { squaresX, squaresZ, heights }: ParsedMap, starts: readonly Point[], spots: readonly Point[],
-  regions: TankRegions, problems: string[],
-): void {
+function checkStarts({ heights, regions, starts, metalSpots }: Playground, own: OwnParts): Finding[] {
+  const findings: Finding[] = [];
+  const width = (heights.width - 1) * ELMOS_PER_SQUARE;
+  const length = (heights.height - 1) * ELMOS_PER_SQUARE;
   starts.forEach((start, i) => {
     const label = `start position ${i + 1}`;
-    if (start.x < 0 || start.z < 0 || start.x > squaresX * ELMOS_PER_SQUARE || start.z > squaresZ * ELMOS_PER_SQUARE) {
-      problems.push(`${label} is outside the map`);
+    const report = (message: string, isOwn: boolean): void => { findings.push({ message: `${label} ${message}`, at: start, isOwn }); };
+    if (start.x < 0 || start.z < 0 || start.x > width || start.z > length) {
+      report('is outside the map', false);
       return;
     }
-    if (heights.sample(start.x / ELMOS_PER_SQUARE, start.z / ELMOS_PER_SQUARE) <= 0) problems.push(`${label} is under water`);
-    if (regions.regionAt(start.x, start.z) === 0) problems.push(`${label} is on ground that vehicles cannot use`);
-    const near = spots.filter((spot) => distanceBetween(spot, start) <= BASE_SPOT_REACH).length;
-    if (near < BASE_SPOT_COUNT) problems.push(`${label} has ${near} metal spots nearby instead of ${BASE_SPOT_COUNT}`);
+    if (heights.sample(start.x / ELMOS_PER_SQUARE, start.z / ELMOS_PER_SQUARE) <= 0) report('is under water', own.isSculpted);
+    if (regions.regionAt(start.x, start.z) === 0) report('is on ground that vehicles cannot use', own.isSculpted);
+    const near = metalSpots.filter((spot) => distanceBetween(spot, start) <= BASE_SPOT_REACH).length;
+    if (near < BASE_SPOT_COUNT) {
+      report(`has ${near} metal ${near === 1 ? 'spot' : 'spots'} nearby instead of ${BASE_SPOT_COUNT}`, own.isSculpted || own.metalSpots.length > 0 || !own.fillResources);
+    }
+  });
+  return findings;
+}
+
+function riseAround(heights: Grid, centre: Point, halfSize: number): number {
+  let low = Infinity;
+  let high = -Infinity;
+  for (let z = centre.z - halfSize; z <= centre.z + halfSize; z += ELMOS_PER_SQUARE) {
+    for (let x = centre.x - halfSize; x <= centre.x + halfSize; x += ELMOS_PER_SQUARE) {
+      const height = heights.sample(x / ELMOS_PER_SQUARE, z / ELMOS_PER_SQUARE);
+      low = Math.min(low, height);
+      high = Math.max(high, height);
+    }
+  }
+  return high - low;
+}
+
+function describePlace(kind: string, { x, z }: Point): string {
+  return `${kind} at ${Math.round(x)}, ${Math.round(z)}`;
+}
+
+function checkMetalSpots({ heights, metalSpots }: Playground, own: OwnParts): Finding[] {
+  const isOwnSpot = (spot: Point): boolean => own.metalSpots.some((other) => distanceBetween(spot, other) < EXTRACTOR_HALF_SIZE);
+  return metalSpots.flatMap((spot, i) => {
+    const findings: Finding[] = [];
+    const where = describePlace('metal spot', spot);
+    if (riseAround(heights, spot, EXTRACTOR_HALF_SIZE) > EXTRACTOR_MAX_RISE) {
+      findings.push({ message: `${where} is too steep for an extractor`, at: spot, isOwn: isOwnSpot(spot) });
+    }
+    for (const other of metalSpots.slice(i + 1)) {
+      if (distanceBetween(spot, other) >= EXTRACTOR_RADIUS * 2) continue;
+      findings.push({ message: `${where} shares its extractor area with another spot`, at: spot, isOwn: isOwnSpot(spot) || isOwnSpot(other) });
+    }
+    return findings;
   });
 }
 
-function checkMetalSpots({ heights }: ParsedMap, spots: readonly MetalSpot[], problems: string[]): void {
-  spots.forEach((spot, i) => {
-    let low = Infinity;
-    let high = -Infinity;
-    for (let z = spot.z - EXTRACTOR_HALF_SIZE; z <= spot.z + EXTRACTOR_HALF_SIZE; z += ELMOS_PER_SQUARE) {
-      for (let x = spot.x - EXTRACTOR_HALF_SIZE; x <= spot.x + EXTRACTOR_HALF_SIZE; x += ELMOS_PER_SQUARE) {
-        const height = heights.sample(x / ELMOS_PER_SQUARE, z / ELMOS_PER_SQUARE);
-        low = Math.min(low, height);
-        high = Math.max(high, height);
-      }
-    }
-    const where = `metal spot at ${Math.round(spot.x)}, ${Math.round(spot.z)}`;
-    if (high - low > EXTRACTOR_MAX_RISE) problems.push(`${where} is too steep for an extractor`);
-    for (const other of spots.slice(i + 1)) {
-      if (distanceBetween(spot, other) < EXTRACTOR_RADIUS * 2) problems.push(`${where} shares its extractor area with another spot`);
-    }
+/** Generated vents always stand on level, dry ground. */
+function checkOwnVents({ heights }: Playground, own: OwnParts): Finding[] {
+  return own.vents.flatMap((vent) => {
+    const isDeep = heights.sample(vent.x / ELMOS_PER_SQUARE, vent.z / ELMOS_PER_SQUARE) < -PLANT_MAX_DEPTH;
+    const isSteep = riseAround(heights, vent, PLANT_HALF_SIZE) > PLANT_MAX_RISE;
+    if (!isDeep && !isSteep) return [];
+    const reason = isDeep ? 'is under water, where no geothermal plant can stand' : 'is too steep for a geothermal plant';
+    return [{ message: `${describePlace('vent', vent)} ${reason}`, at: vent, isOwn: true }];
+  });
+}
+
+function checkRoutes({ heights, regions, starts, needsLandRoutes }: Playground, own: OwnParts): Finding[] {
+  if (!needsLandRoutes) return [];
+  const home = new Set(starts.map((start) => regions.regionAt(start.x, start.z)));
+  if (home.size > 1) return [{ message: 'tanks cannot drive between all bases', isOwn: own.isSculpted }];
+  return own.metalSpots.flatMap((spot) => {
+    const isLand = heights.sample(spot.x / ELMOS_PER_SQUARE, spot.z / ELMOS_PER_SQUARE) > 0;
+    if (!isLand || home.has(regions.regionAt(spot.x, spot.z))) return [];
+    return [{ message: `${describePlace('metal spot', spot)} is out of reach for tanks`, at: spot, isOwn: true }];
   });
 }

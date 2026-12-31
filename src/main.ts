@@ -1,36 +1,49 @@
+import { EditSession, type MarkerKind } from './edit-session.ts';
+import { withoutEmptyLayer } from './edits.ts';
+import { Frame, type Point } from './frame.ts';
+import { Grid } from './grid.ts';
+import type { VertexRect } from './height-layer.ts';
 import { createRandom, randomBetween } from './random.ts';
 import { BIOMES, DEFAULT_SETTINGS, InvalidSettingsError, LAYOUTS, type MapSettings, validateSettings } from './settings.ts';
 import './style.css';
+import { EditPanel } from './ui/edit-panel.ts';
+import { EditTools } from './ui/edit-tools.ts';
+import { getElement } from './ui/elements.ts';
+import { saveFile } from './ui/files.ts';
 import { drawPreview, type Overlay, OVERLAYS } from './ui/preview.ts';
+import { ReliefView } from './ui/relief-view.ts';
 import { renderSettingsForm } from './ui/settings-form.ts';
 import type { MapPreview, WorkerRequest, WorkerResponse } from './worker.ts';
 
 const REPLAN_DELAY_MS = 200;
-
-function getElement<T extends HTMLElement>(id: string, type: new () => T): T {
-  const element = document.getElementById(id);
-  if (!(element instanceof type)) throw new Error(`page has no ${type.name} with id "${id}"`);
-  return element;
-}
+const MAX_LISTED_FINDINGS = 5;
 
 const form = getElement('settings', HTMLFormElement);
 const canvas = getElement('preview', HTMLCanvasElement);
 const status = getElement('status', HTMLParagraphElement);
 const facts = getElement('facts', HTMLDListElement);
+const findingList = getElement('findings', HTMLUListElement);
 const downloadButton = getElement('download', HTMLButtonElement);
 const progress = getElement('progress', HTMLProgressElement);
 const copyButton = getElement('copy-boxes', HTMLButtonElement);
 const boxHint = getElement('box-hint', HTMLParagraphElement);
 
 const settings: MapSettings = { ...DEFAULT_SETTINGS };
+const session = new EditSession(new Frame(settings));
 const overlays = new Set<Overlay>(['Start boxes', 'Metal', 'Vents']);
 const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
 
 let preview: MapPreview | undefined;
+/** The size and symmetry of the map in the preview; the settings may have moved on. */
+let shownFrame: Frame | undefined;
+let relief: ReliefView | undefined;
+let isDrawScheduled = false;
 let isWorkerBusy = false;
 /** Settings changed since the last plan was sent. */
 let isStale = false;
 let replanTimer: number | undefined;
+/** Frame of the plan that the worker is busy with. */
+let requestedFrame: Frame | undefined;
 
 function send(request: WorkerRequest): void {
   isWorkerBusy = true;
@@ -49,9 +62,9 @@ function requestPlan(): void {
     return;
   }
   isStale = false;
-  status.className = 'status';
-  status.textContent = 'Planning…';
-  send({ type: 'plan', settings: { ...settings } });
+  showStatus('Planning…');
+  requestedFrame = new Frame(settings);
+  send({ type: 'plan', settings: { ...settings }, edits: withoutEmptyLayer(session.edits) });
 }
 
 function scheduleReplan(): void {
@@ -61,23 +74,92 @@ function scheduleReplan(): void {
   replanTimer = window.setTimeout(requestPlan, REPLAN_DELAY_MS);
 }
 
+function showStatus(message: string): void {
+  status.className = 'status';
+  status.textContent = message;
+}
+
 function showProblem(message: string): void {
   status.className = 'status problem';
   status.textContent = message;
-  downloadButton.disabled = true;
 }
 
-function showPreview(next: MapPreview): void {
+function getGenerated(kind: MarkerKind): readonly Point[] {
+  return preview?.[kind] ?? [];
+}
+
+function isTouching(point: Point, others: readonly Point[]): boolean {
+  return others.some((other) => Math.hypot(point.x - other.x, point.z - other.z) < 24);
+}
+
+/** Generated markers without those that the user made their own since the last plan. */
+function listGenerated(kind: MarkerKind): Point[] {
+  const own = session.locate(kind);
+  return getGenerated(kind).filter((marker) => !isTouching(marker, own));
+}
+
+function draw(): void {
+  isDrawScheduled = false;
+  if (!preview) return;
+  const visible = new Set(overlays);
+  if (tools.markerKind === 'metalSpots') visible.add('Metal');
+  if (tools.markerKind === 'vents') visible.add('Vents');
+  drawPreview(canvas, {
+    preview: { ...preview, metalSpots: listGenerated('metalSpots'), vents: listGenerated('vents') },
+    overlays: visible,
+    relief: tools.isShaping ? relief?.image : undefined,
+    ownMetalSpots: session.locate('metalSpots'),
+    ownVents: session.locate('vents'),
+    brushes: tools.brushes,
+    brushRadius: tools.isShaping ? tools.brushRadius : 0,
+  });
+}
+
+function scheduleDraw(rects: readonly VertexRect[] = []): void {
+  const { shown } = session;
+  if (relief && shown) for (const rect of rects) relief.update(shown, rect);
+  if (isDrawScheduled) return;
+  isDrawScheduled = true;
+  requestAnimationFrame(draw);
+}
+
+function redrawRelief(): void {
+  const { shown } = session;
+  if (!shown || !preview) return;
+  if (relief?.image.width !== preview.width || relief.image.height !== preview.height) relief = new ReliefView(preview.width, preview.height);
+  relief.update(shown, { left: 0, top: 0, right: shown.width - 1, bottom: shown.height - 1 });
+}
+
+function handleEdit(): void {
+  redrawRelief();
+  scheduleDraw();
+  panel.refresh();
+  scheduleReplan();
+}
+
+function showPreview(next: MapPreview, frame: Frame): void {
   preview = next;
-  drawPreview(canvas, next, overlays);
-  status.textContent = `Planned in ${(next.milliseconds / 1000).toFixed(1)} s`;
-  const rows: [string, string][] = [
+  shownFrame = frame;
+  session.setGround(frame, new Grid(frame.squaresX + 1, frame.squaresZ + 1, next.generatedHeights));
+  redrawRelief();
+  scheduleDraw();
+  showStatus(`Planned in ${(next.milliseconds / 1000).toFixed(1)} s`);
+  const vents = next.vents.length + session.locate('vents').length;
+  showFacts([
     ['Size', `${settings.width} × ${settings.length}`],
     ['Players', `${next.starts.length}`],
-    ['Metal spots', `${next.metalSpots.length}`],
-    ['Vents', `${next.vents.length}`],
-    ['Trees and rocks', `${next.features.length - next.vents.length}`],
-  ];
+    ['Metal spots', `${next.metalSpots.length + session.locate('metalSpots').length}`],
+    ['Vents', `${vents}`],
+    ['Trees and rocks', `${next.features.length}`],
+  ]);
+  showFindings(next.findings.map(({ message }) => message));
+  boxHint.textContent = settings.teams === 2
+    ? 'The game’s default boxes fit this map. Lobbies that ask for boxes take this value as mapmetadata_startbox_override.'
+    : 'Four teams need boxes in the corners. Lobbies take this value as mapmetadata_startbox_override.';
+  copyButton.disabled = false;
+}
+
+function showFacts(rows: readonly (readonly [string, string])[]): void {
   facts.replaceChildren(...rows.flatMap(([term, value]) => {
     const dt = document.createElement('dt');
     const dd = document.createElement('dd');
@@ -85,36 +167,40 @@ function showPreview(next: MapPreview): void {
     dd.textContent = value;
     return [dt, dd];
   }));
-  boxHint.textContent = settings.teams === 2
-    ? 'The game’s default boxes fit this map. Lobbies that ask for boxes take this value as mapmetadata_startboxes_set.'
-    : 'Four teams need boxes in the corners. Lobbies take this value as mapmetadata_startboxes_set.';
-  copyButton.disabled = false;
 }
 
-function saveFile(fileName: string, data: Uint8Array<ArrayBuffer>): void {
-  const url = URL.createObjectURL(new Blob([data], { type: 'application/x-7z-compressed' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = fileName;
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+function showFindings(messages: readonly string[]): void {
+  const listed = messages.slice(0, MAX_LISTED_FINDINGS).map((message) => message[0].toUpperCase() + message.slice(1));
+  if (messages.length > listed.length) listed.push(`${messages.length - listed.length} more`);
+  findingList.replaceChildren(...listed.map((message) => {
+    const item = document.createElement('li');
+    item.textContent = message;
+    return item;
+  }));
+}
+
+function handleResponse(data: Exclude<WorkerResponse, { type: 'progress' }>): void {
+  if (data.type === 'planned') {
+    if (requestedFrame) showPreview(data.preview, requestedFrame);
+  } else if (data.type === 'built') {
+    saveFile(data.fileName, data.archive, 'application/x-7z-compressed');
+    const { warnings } = data.report;
+    showStatus(`Saved ${data.fileName} (${(data.archive.length / 1e6).toFixed(0)} MB). ${warnings.length === 0
+      ? 'All checks passed.' : `Your edits cause ${warnings.length} ${warnings.length === 1 ? 'warning' : 'warnings'}.`}`);
+  } else {
+    showProblem(data.message);
+  }
 }
 
 worker.onmessage = ({ data }: MessageEvent<WorkerResponse>): void => {
   if (data.type === 'progress') {
     progress.value = data.fraction;
-    status.textContent = `${data.stage[0].toUpperCase()}${data.stage.slice(1)}…`;
+    showStatus(`${data.stage[0].toUpperCase()}${data.stage.slice(1)}…`);
     return;
   }
   isWorkerBusy = false;
   progress.hidden = true;
-  if (data.type === 'planned') showPreview(data.preview);
-  else if (data.type === 'built') {
-    saveFile(data.fileName, data.archive);
-    status.textContent = `Saved ${data.fileName} (${(data.archive.length / 1e6).toFixed(0)} MB). All checks passed.`;
-  } else {
-    showProblem(data.message);
-  }
+  handleResponse(data);
   if (isStale) requestPlan();
   else downloadButton.disabled = data.type === 'failed';
 };
@@ -132,10 +218,14 @@ downloadButton.addEventListener('click', () => {
 copyButton.addEventListener('click', () => {
   if (!preview) return;
   navigator.clipboard.writeText(preview.startBoxOption).then(
-    () => { status.textContent = 'Copied the start box option.'; },
+    () => showStatus('Copied the start box option.'),
     (error: unknown) => showProblem(`Copying failed: ${String(error)}`),
   );
 });
+
+function showSettings(): void {
+  renderSettingsForm(form, settings, scheduleReplan);
+}
 
 getElement('randomize', HTMLButtonElement).addEventListener('click', () => {
   const seed = String(Math.floor(Math.random() * 1e9));
@@ -146,7 +236,7 @@ getElement('randomize', HTMLButtonElement).addEventListener('click', () => {
     seed, layout: pick(LAYOUTS), biome: pick(BIOMES),
     relief: knob(), plateaus: knob(), ramps: knob(), water: knob(), trees: knob(), rocks: knob(), grass: knob(),
   } satisfies Partial<MapSettings>);
-  renderSettingsForm(form, settings, scheduleReplan);
+  showSettings();
   requestPlan();
 });
 
@@ -158,11 +248,19 @@ getElement('toggles', HTMLDivElement).append(...OVERLAYS.map((overlay) => {
   checkbox.addEventListener('change', () => {
     if (checkbox.checked) overlays.add(overlay);
     else overlays.delete(overlay);
-    if (preview) drawPreview(canvas, preview, overlays);
+    scheduleDraw();
   });
   label.append(checkbox, overlay);
   return label;
 }));
 
-renderSettingsForm(form, settings, scheduleReplan);
+const tools = new EditTools(getElement('toolbar', HTMLDivElement), canvas, getElement('tool-hint', HTMLParagraphElement), {
+  session, getFrame: () => shownFrame, getGenerated: listGenerated, onDraw: scheduleDraw, onEdit: handleEdit,
+});
+const panel = new EditPanel({
+  session, settings, onEdit: handleEdit, onSettings: showSettings, showStatus, showProblem,
+  getGenerated: () => ({ metalSpots: listGenerated('metalSpots'), vents: listGenerated('vents') }),
+});
+
+showSettings();
 requestPlan();

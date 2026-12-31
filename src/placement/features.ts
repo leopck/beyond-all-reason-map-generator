@@ -27,10 +27,12 @@ const START_CLEARANCE = 430;
 const RESOURCE_CLEARANCE = 120;
 const TREE_SPACING = 34;
 
-export function placeFeatures(terrain: Terrain, resources: Resources, biome: Biome, settings: MapSettings): Feature[] {
+export function placeFeatures(
+  terrain: Terrain, resources: Resources, biome: Biome, settings: MapSettings, isSymmetric = true,
+): Feature[] {
   const random = createRandom(settings.seed + '/features');
   const features: Feature[] = resources.vents.map((vent) => ({ ...vent, name: VENT_FEATURE, heading: 0 }));
-  const scatter = new FeatureScatter(terrain, resources, random);
+  const scatter = new FeatureScatter(terrain, resources, random, isSymmetric);
   if (biome.hasTrees) {
     const forest = new GradientNoise(settings.seed + '/forest');
     features.push(...scatter.place(TREE_DENSITY * settings.trees * 2, TREE_SPACING, 26, (point) => {
@@ -58,12 +60,15 @@ class FeatureScatter {
   private readonly terrain: Terrain;
   private readonly random: Random;
   private readonly keepClear: readonly Point[];
+  /** Whether a place that is free for one team is free for all. */
+  private readonly isSymmetric: boolean;
   /** Occupied cells of a 32-elmo grid, for spacing checks. */
   private readonly placed = new Map<number, Point[]>();
 
-  constructor(terrain: Terrain, resources: Resources, random: Random) {
+  constructor(terrain: Terrain, resources: Resources, random: Random, isSymmetric: boolean) {
     this.terrain = terrain;
     this.random = random;
+    this.isSymmetric = isSymmetric;
     this.keepClear = [...resources.metalSpots, ...resources.vents];
   }
 
@@ -81,8 +86,10 @@ class FeatureScatter {
       };
       if (!accept(point) || !this.isOpen(point, maximumRelief) || frame.orbitSpacing(point) < spacing) continue;
       if (this.isCrowded(point, spacing)) continue;
+      const images = frame.orbit(point);
+      if (!this.isSymmetric && !images.every((image) => this.isOpen(image, maximumRelief))) continue;
       const name = pickName();
-      for (const image of frame.orbit(point)) {
+      for (const image of images) {
         this.remember(image);
         features.push({ ...image, name, heading: Math.floor(this.random() * FULL_TURN) - FULL_TURN / 2 });
       }

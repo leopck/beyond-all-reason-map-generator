@@ -11,6 +11,7 @@ Make a map for [Beyond All Reason](https://www.beyondallreason.info/) in your br
 
 **[Open the generator](https://leopck.github.io/beyond-all-reason-map-generator/)** ·
 [Tutorial](#tutorial) ·
+[Make it yours](#make-it-yours) ·
 [Settings](#what-each-setting-does) ·
 [Command line](#command-line) ·
 [How it works](#how-it-works)
@@ -20,7 +21,8 @@ Make a map for [Beyond All Reason](https://www.beyondallreason.info/) in your br
 </div>
 
 - Six layouts and six biomes, for 2 or 4 teams of up to 8 players
-- Every team gets the same terrain, metal and geothermal vents
+- Place your own metal and vents, sculpt the ground or upload a height map; the rest generates around it
+- Every team gets the same terrain, metal and geothermal vents, unless you decide otherwise
 - Each map is checked for reachable metal and usable bases before it is saved
 - Runs entirely on your computer: no account, no upload, no server
 
@@ -46,6 +48,7 @@ Screenshots from Beyond All Reason. The settings below each one recreate the sam
 2. Choose a layout and a biome, or press **Randomize** until you see something you like. The preview follows every
    change.
 3. Set the map size, the number of teams and the players per team.
+   To change the map by hand, see [Make it yours](#make-it-yours).
 4. Press **Download .sd7**. A 16 × 16 map takes about 10 seconds and 35 MB. A 32 × 32 map takes closer to a minute.
 
 In the preview, large dots are start positions, white dots are metal and orange dots are geothermal vents.
@@ -93,7 +96,73 @@ mv ~/Downloads/procedural_*.sd7 ~/.local/state/"Beyond All Reason"/maps/
    example `Temperate udentu`.
 3. For four teams, set the start boxes as described in [Start boxes](#start-boxes).
 
-For multiplayer, the host and every player need the same file.
+### Multiplayer
+
+BAR's official servers only offer published maps, so a map you made here will not be there. A new map has to go through
+BAR's [review](https://github.com/beyond-all-reason/maps-metadata/wiki/Adding-or-updating-a-created-map-in-the-game)
+first.
+
+To play with friends, host your own server, for example a
+[SPADS LAN server](https://github.com/Yaribz/SPADS/wiki/Beyond-All-Reason-offline-LAN-server-guide), and give the server
+and every player the same `.sd7`. This has not been tested yet; reports are welcome.
+
+## Make it yours
+
+![Placing metal and a vent, raising a hill, digging a lake, then randomizing around them](docs/editing.gif)
+
+What you place or shape stays exactly where it is. Change a setting or press **Randomize** and everything else is
+generated again around it, so you can start with your own ideas or adjust a map you already like.
+
+### Metal and vents
+
+Choose **Metal** or **Vent** above the map, then:
+
+- click an empty place to add one
+- click a generated one to keep it
+- drag one of yours to move it, or click it to remove it
+
+Yours have a blue ring. If one lands on a cliff, the generator makes level ground for it. **Keep all metal and vents**
+makes everything on the map yours. Turn off **Add generated metal and vents around mine** if you want only what you
+placed.
+
+### Shaping the ground
+
+| Tool | What it does |
+|---|---|
+| Raise, Lower | Moves the ground up or down for as long as you hold. Anything below 0 is under water. |
+| Flatten | Levels the ground to the height where you start dragging |
+| Smooth | Softens slopes and edges |
+| Restore | Gives ground back to the generator |
+
+**Same for every team** repeats each edit on the other sides of the map. Turn it off to edit one side only.
+Ctrl+Z or **Undo** takes back one step.
+
+### Your own height map
+
+![A height map of the Mandelbrot set as a map in the game](docs/height-map.jpg)
+<p align="center"><sub>A picture of the Mandelbrot set, uploaded as a height map and running in the game</sub></p>
+
+Press **Upload** under *Height map* and choose a picture. Bright is high and dark is low.
+
+- Set the heights of black and white below the button. Water is at 0, normal ground at about 50 and a plateau at about 180.
+- A 16-bit grayscale PNG gives the smoothest ground. Pictures with 8 bits work too and are smoothed a little.
+- The best size is 64 pixels per map size unit plus one, for example 1025 × 1025 for a 16 × 16 map. The map size then
+  adjusts itself. Other sizes are stretched to fit.
+- Transparent parts of a PNG are left to the generator.
+- The terrain sliders do not change ground that comes from your picture. Start positions move if they end up on a cliff
+  or in water.
+
+**Download** saves the ground you see as a 16-bit PNG. Edit it in a painting program and upload it again; the heights are
+in the file name, so they are restored too.
+
+### Warnings and projects
+
+If an edit causes a problem, such as an extractor on a slope, the page marks the place in red and explains it. You can
+still download the map.
+
+Edits are lost when you close the page. **Save** under *Project* keeps the settings and edits in a file that **Open**
+brings back. If you shaped the ground, a map built from that file gets a different ending in its name, because the file
+rounds heights very slightly.
 
 ## What each setting does
 
@@ -178,7 +247,8 @@ three spots near the start position, and each spot is worth the same.
 | Rocks | `rocks` | 0 to 1 | Loose rocks and crystals; 0 for none |
 | Grass | `grass` | 0 to 1 | Grass cover in temperate and alien maps; 0 for none |
 
-The same settings always give the same map, so you can share a map by sharing its settings.
+The same settings always give the same map, so you can share a map by sharing its settings. If you edited it by hand,
+share the project file.
 
 ### Start boxes
 
@@ -186,7 +256,7 @@ Map files cannot contain start boxes. Two-team maps are made for the game's defa
 the north and south edges if the map is longer than wide.
 
 Four-team maps need boxes in the corners. Press **Copy start box option** on the website and use the copied text as the
-value of the `mapmetadata_startboxes_set` game option. The command line prints the same text as `startBoxes`.
+value of the `mapmetadata_startbox_override` game option. The command line prints the same text as `startBoxes`.
 
 ## Command line
 
@@ -200,6 +270,13 @@ npm run generate -- --name Desert --seed can --layout canyons --biome desert --w
 ```
 
 Settings that you leave out keep their defaults. `npm run generate -- --help` lists them.
+
+Projects from the website and height maps work here too:
+
+```bash
+npm run generate -- --project my_map.barmap.json --out ./maps
+npm run generate -- --heightMap terrain.png --lowest=-80 --highest 300 --biome volcanic --out ./maps
+```
 
 This makes ten maps at once:
 

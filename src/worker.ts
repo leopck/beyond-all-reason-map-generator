@@ -2,17 +2,20 @@
 
 import SevenZip from '7z-wasm';
 import sevenZipWasmUrl from '7z-wasm/7zz.wasm?url';
+import type { MapEdits } from './edits.ts';
 import { encodeStartBoxOption } from './format/startboxes.ts';
 import type { Point } from './frame.ts';
-import { buildMap, type MapPlan, planMap } from './generate.ts';
+import { buildMap, type MapPlan, planMap, reviewEdits } from './generate.ts';
 import type { MapSettings } from './settings.ts';
 import { overviewSize, renderOverview } from './surface/textures.ts';
 import { computeStartBoxes, type StartBox, type StartPosition } from './terrain/starts.ts';
-import type { MapReport } from './validate.ts';
+import type { Finding, MapReport } from './validate.ts';
 
 const PREVIEW_PIXELS = 1024;
 
-export type WorkerRequest = { readonly type: 'plan'; readonly settings: MapSettings } | { readonly type: 'build' };
+export type WorkerRequest = 
+  | { readonly type: 'plan'; readonly settings: MapSettings; readonly edits: MapEdits }
+  | { readonly type: 'build' };
 
 export interface MapPreview {
   readonly width: number;
@@ -24,9 +27,13 @@ export interface MapPreview {
   readonly starts: readonly StartPosition[];
   readonly startBoxes: readonly StartBox[];
   readonly startBoxOption: string;
+  /** Only what the generator placed; the page knows the user's own spots and vents. */
   readonly metalSpots: readonly Point[];
   readonly vents: readonly Point[];
   readonly features: readonly Point[];
+  /** Height per heightmap vertex without the user's height layer. */
+  readonly generatedHeights: Float32Array<ArrayBuffer>;
+  readonly findings: readonly Finding[];
   readonly milliseconds: number;
 }
 
@@ -42,10 +49,10 @@ function respond(response: WorkerResponse, transfer: Transferable[] = []): void 
   self.postMessage(response, { transfer });
 }
 
-async function createPreview(settings: MapSettings): Promise<MapPreview> {
+async function createPreview(settings: MapSettings, edits: MapEdits): Promise<MapPreview> {
   const started = performance.now();
   plan = undefined;
-  plan = planMap(settings);
+  plan = planMap(settings, edits);
   const { terrain, resources, features, painter } = plan;
   const { width, height } = overviewSize(settings.width, settings.length, PREVIEW_PIXELS);
   const { data } = renderOverview(painter, width, height);
@@ -58,17 +65,19 @@ async function createPreview(settings: MapSettings): Promise<MapPreview> {
     starts: terrain.starts,
     startBoxes: computeStartBoxes(terrain.frame),
     startBoxOption: await encodeStartBoxOption(terrain.frame, settings.playersPerTeam),
-    metalSpots: resources.metalSpots,
-    vents: resources.vents,
-    features: features.map(({ x, z }) => ({ x, z })),
+    metalSpots: resources.metalSpots.slice(resources.ownMetalSpots.length),
+    vents: resources.vents.slice(resources.ownVents.length),
+    features: features.slice(resources.vents.length).map(({ x, z }) => ({ x, z })),
+    generatedHeights: new Float32Array(terrain.generatedHeights.data),
+    findings: reviewEdits(plan),
     milliseconds: performance.now() - started,
   };
 }
 
 async function handle(request: WorkerRequest): Promise<void> {
   if (request.type === 'plan') {
-    const preview = await createPreview(request.settings);
-    respond({ type: 'planned', preview }, [preview.pixels.buffer]);
+    const preview = await createPreview(request.settings, request.edits);
+    respond({ type: 'planned', preview }, [preview.pixels.buffer, preview.generatedHeights.buffer]);
     return;
   }
   if (!plan) throw new Error('there is no map to build yet');
