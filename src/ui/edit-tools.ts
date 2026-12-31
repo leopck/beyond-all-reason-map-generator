@@ -5,8 +5,8 @@ import { BRUSHES, type BrushName, type Dab, type VertexRect } from '../height-la
 import type { StartBox } from '../terrain/start-boxes.ts';
 import type { StartPosition } from '../terrain/starts.ts';
 
-export const TOOLS = ['look', 'metal', 'vent', 'start', 'box', ...BRUSHES] as const;
-export type ToolName = (typeof TOOLS)[number];
+const PLACING_TOOLS = ['look', 'metal', 'vent', 'start', 'box'] as const;
+export type ToolName = (typeof PLACING_TOOLS)[number] | BrushName;
 
 const TOOL_LABELS: Readonly<Record<ToolName, string>> = {
   look: 'View', metal: 'Metal', vent: 'Vent', start: 'Start', box: 'Start box', raise: 'Raise', lower: 'Lower', flatten: 'Flatten', smooth: 'Smooth', restore: 'Restore',
@@ -78,7 +78,7 @@ export class EditTools {
     this.hint = hint;
     const buttons = document.createElement('div');
     buttons.className = 'tools';
-    buttons.append(...TOOLS.map((tool) => this.createToolButton(tool)));
+    buttons.append(this.createToolRow(PLACING_TOOLS), this.createToolRow(BRUSHES));
     this.size = createRange('Brush size', 100, 1500, 50, 450);
     this.strength = createRange('Brush strength', 0.05, 1, 0.05, 0.4);
     this.brushOptions = document.createElement('div');
@@ -100,6 +100,13 @@ export class EditTools {
       host.onDraw();
     });
     this.selectTool('look');
+  }
+
+  /** Buttons that stay together when the toolbar needs a second line. */
+  private createToolRow(tools: readonly ToolName[]): HTMLDivElement {
+    const row = document.createElement('div');
+    row.append(...tools.map((tool) => this.createToolButton(tool)));
+    return row;
   }
 
   private createToolButton(tool: ToolName): HTMLLabelElement {
