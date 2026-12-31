@@ -1,75 +1,255 @@
+<div align="center">
+
+<img src="public/favicon.svg" width="72" alt="">
+
 # BAR Map Generator
 
-Generates maps for [Beyond All Reason](https://www.beyondallreason.info/) and saves them as a ready-to-play
-`.sd7`. Everything runs in your browser; there is no server and no external map compiler.
+Make a map for [Beyond All Reason](https://www.beyondallreason.info/) in your browser and play it a minute later.
 
-![Generated temperate map in the game](docs/temperate.jpg)
+[![CI](https://github.com/leopck/beyond-all-reason-map-generator/actions/workflows/ci.yml/badge.svg)](https://github.com/leopck/beyond-all-reason-map-generator/actions/workflows/ci.yml)
+[![Open the generator](https://img.shields.io/badge/open_the-generator-2f81f7)](https://leopck.github.io/beyond-all-reason-map-generator/)
+
+**[Open the generator](https://leopck.github.io/beyond-all-reason-map-generator/)** ·
+[Tutorial](#tutorial) ·
+[Settings](#what-each-setting-does) ·
+[Command line](#command-line) ·
+[How it works](#how-it-works)
+
+<img src="docs/how-it-works.gif" width="800" alt="A map being built: noise, levels, ramps, resources, ground texture, trees">
+
+</div>
+
+- Six layouts and six biomes, for 2 or 4 teams of up to 8 players
+- Every team gets the same terrain, metal and geothermal vents
+- Each map is checked for reachable metal and usable bases before it is saved
+- Runs entirely on your computer: no account, no upload, no server
+
+## Maps in the game
+
+Screenshots from Beyond All Reason. The settings below each one recreate the same map.
+
+![Temperate mesas in the game](docs/temperate.jpg)
+<p align="center"><sub>Mesas, temperate, 16 × 16, seed <code>11</code></sub></p>
 
 | | |
 |---|---|
-| ![Desert canyons](docs/desert.jpg) | ![Alien islands](docs/alien.jpg) |
-| ![Lunar craters](docs/lunar.jpg) | ![Volcanic canyons](docs/volcanic.jpg) |
+| ![Desert canyons in the game](docs/desert.jpg)<br><sub>Canyons, desert, 12 × 16, seed `can`</sub> | ![Alien islands in the game](docs/alien.jpg)<br><sub>Islands, alien, 16 × 16, seed `isl`</sub> |
+| ![Lunar craters in the game](docs/lunar.jpg)<br><sub>Craters, lunar, 16 × 12, seed `5`</sub> | ![Volcanic canyons in the game](docs/volcanic.jpg)<br><sub>Canyons, volcanic, 16 × 16, seed `vol`, mirrored</sub> |
 
-## Use it
+## Tutorial
 
-Needs [Node.js](https://nodejs.org/) 24 or newer.
+### 1. Make a map
+
+![Choosing a layout and biome, moving a slider, randomizing and downloading](docs/website.gif)
+
+1. Open the [generator](https://leopck.github.io/beyond-all-reason-map-generator/).
+2. Choose a layout and a biome, or press **Randomize** until you see something you like. The preview follows every
+   change.
+3. Set the map size, the number of teams and the players per team.
+4. Press **Download .sd7**. A 16 × 16 map takes about 10 seconds and 35 MB. A 32 × 32 map takes closer to a minute.
+
+In the preview, large dots are start positions, white dots are metal and orange dots are geothermal vents.
+
+### 2. Copy it into the maps folder
+
+Move the `.sd7` as it is. Do not unpack it.
+
+| Installation | Maps folder |
+|---|---|
+| Windows | `%LOCALAPPDATA%\Programs\Beyond-All-Reason\data\maps` |
+| Linux AppImage | `~/.local/state/Beyond All Reason/maps` |
+| Linux AppImage, older installs | `~/Documents/Beyond All Reason/maps` |
+| Linux Flatpak | `~/.var/app/info.beyondallreason.bar/data/maps` |
+
+On Windows, paste the path into the Explorer address bar. If you installed the game somewhere else, look for
+`data\maps` inside that folder. Create `maps` if it does not exist yet.
+
+From a terminal, for a map that kept the default name "Procedural":
+
+```powershell
+# Windows PowerShell
+Move-Item "$HOME\Downloads\procedural_*.sd7" "$env:LOCALAPPDATA\Programs\Beyond-All-Reason\data\maps\"
+```
+
+```bash
+# Linux AppImage
+mv ~/Downloads/procedural_*.sd7 ~/.local/state/"Beyond All Reason"/maps/
+```
+
+<details>
+<summary>Folders of the new lobby client (bar-lobby)</summary>
+
+| System | Maps folder |
+|---|---|
+| Windows | `%APPDATA%\BeyondAllReason\data\maps` |
+| Linux | `~/.local/state/BeyondAllReason/data/maps` |
+
+</details>
+
+### 3. Play it
+
+1. Restart Beyond All Reason so that it finds the new file.
+2. Start a skirmish and search the map list for the name you gave the map. Six characters follow the name, for
+   example `Temperate udentu`.
+3. For four teams, set the start boxes as described in [Start boxes](#start-boxes).
+
+For multiplayer, the host and every player need the same file.
+
+## What each setting does
+
+Most sliders run from 0 to 1. At 0.5 you get the layout as designed. In the pictures below, only the named setting
+changes.
+
+### Layout
+
+![The six layouts with the same seed](docs/layouts.jpg)
+
+| Layout | What to expect |
+|---|---|
+| Plains | Open ground with a few plateaus |
+| Mesas | Two levels of high ground, one on top of the other |
+| Canyons | High ground covers about half the map, with lanes between |
+| Lakes | Land with water and plateaus; all bases are connected by land |
+| Islands | Mostly sea, with metal on the sea floor; bases may be on separate islands |
+| Craters | Flat ground with broken crater rings |
+
+### Biome
+
+![The six biomes on the same map](docs/biomes.jpg)
+
+The biome sets the colors, light, rocks and gravity. Trees grow in temperate and arctic maps, grass in temperate and
+alien ones, and crystals in volcanic, alien and lunar ones.
+
+### Height of cliffs (`relief`)
+
+![Relief at 0, 0.5 and 1](docs/knob-relief.jpg)
+
+Makes plateaus, crater walls and rocks 0.6 to 1.5 times as high. Taller cliffs need longer ramps, so high values leave
+less flat space on top.
+
+### Amount of high ground (`plateaus`)
+
+![Plateaus at 0, 0.5 and 1](docs/knob-plateaus.jpg)
+
+Covers 0.3 to 1.4 times the usual area with plateaus. It also changes how many crater rings and rock formations there
+are. Use low values for open tank battles and high values for chokepoints.
+
+### Number of ramps (`ramps`)
+
+![Ramps, shown in orange, at 0, 0.5 and 1](docs/knob-ramps.jpg)
+
+Sets how close together ramps (orange) may be. Fewer ramps make high ground easier to hold. Even at 0, the generator
+adds the ramps that tanks need to reach each large area.
+
+### Amount of water (`water`)
+
+![Water at 0, 0.5 and 1](docs/knob-water.jpg)
+
+Covers 0.35 to 1.3 times the usual area with water. It only affects lakes and islands; the other layouts are dry.
+
+### Metal spots (`metal`)
+
+![Metal spots, shown in white, at 0, 0.5 and 1](docs/knob-metal.jpg)
+
+Places 0.5 to 1.9 times the usual number of spots. The 12 × 12 map above has 24, 46 and 88. Every player always has
+three spots near the start position, and each spot is worth the same.
+
+### All settings
+
+| On the website | Command line | Values | Effect |
+|---|---|---|---|
+| Name | `name` | text | Shown in the map list, followed by six characters that depend on the settings |
+| Seed | `seed` | text | The starting point for everything random; change it for a different map of the same kind |
+| Layout | `layout` | `plains` `mesas` `canyons` `lakes` `islands` `craters` | See [Layout](#layout) |
+| Biome | `biome` | `temperate` `desert` `arctic` `volcanic` `alien` `lunar` | See [Biome](#biome) |
+| Width, Length | `width` `length` | even, 8 to 32 | Map size as the game shows it |
+| Teams | `teams` | 2 or 4 | Two teams start on opposite edges, four in the corners |
+| Players per team | `playersPerTeam` | 1 to 8 | Number of start positions |
+| Symmetry | `symmetry` | `rotate` `mirror` | Whether the other side is turned or reflected; four rotated teams need a square map |
+| Height of cliffs | `relief` | 0 to 1 | See [above](#height-of-cliffs-relief) |
+| Amount of high ground | `plateaus` | 0 to 1 | See [above](#amount-of-high-ground-plateaus) |
+| Number of ramps | `ramps` | 0 to 1 | See [above](#number-of-ramps-ramps) |
+| Amount of water | `water` | 0 to 1 | See [above](#amount-of-water-water) |
+| Metal spots | `metal` | 0 to 1 | See [above](#metal-spots-metal) |
+| Geothermal vents per team | `ventsPerTeam` | 0 to 8 | Crowded maps may get fewer |
+| Lowest wind, Highest wind | `minWind` `maxWind` | 0 to 25 | Energy range of wind turbines |
+| Tidal strength | `tidal` | 0 to 30 | Energy of tidal generators; only used on lakes and islands |
+| Trees | `trees` | 0 to 1 | Forest density in temperate and arctic maps; 0 for none |
+| Rocks | `rocks` | 0 to 1 | Loose rocks and crystals; 0 for none |
+| Grass | `grass` | 0 to 1 | Grass cover in temperate and alien maps; 0 for none |
+
+The same settings always give the same map, so you can share a map by sharing its settings.
+
+### Start boxes
+
+Map files cannot contain start boxes. Two-team maps are made for the game's default boxes: the west and east edges, or
+the north and south edges if the map is longer than wide.
+
+Four-team maps need boxes in the corners. Press **Copy start box option** on the website and use the copied text as the
+value of the `mapmetadata_startboxes_set` game option. The command line prints the same text as `startBoxes`.
+
+## Command line
+
+You need [Node.js](https://nodejs.org/) 24 or newer.
+
+```bash
+git clone --depth 1 https://github.com/leopck/beyond-all-reason-map-generator.git
+cd beyond-all-reason-map-generator
+npm install
+npm run generate -- --name Desert --seed can --layout canyons --biome desert --width 12 --length 16 --out ./maps
+```
+
+Settings that you leave out keep their defaults. `npm run generate -- --help` lists them.
+
+This makes ten maps at once:
+
+```bash
+for seed in $(seq 10); do npm run generate -- --seed "$seed" --layout mesas --out ./maps; done
+```
+
+## Run the website yourself
 
 ```bash
 npm install
-npm run dev        # open the printed address
+npm run dev
 ```
 
-Choose a layout and biome, then **Download .sd7**. Put the file into the `maps` folder of your Beyond All
-Reason data directory and restart the lobby.
-
-With Docker:
+Or with Docker, on http://localhost:8100:
 
 ```bash
 docker build -t bar-map-generator .
-docker run --rm -p 8100:8100 bar-map-generator   # http://localhost:8100
+docker run --rm -p 8100:8100 bar-map-generator
 ```
 
 `npm run build` writes the site to `dist/`, which any static web server can host.
 
-### Command line
+## How it works
+
+1. **Noise.** Smooth random noise is made symmetric, so every team sees the same land.
+2. **Levels.** The noise is cut at a few heights. The cuts become shorelines and cliffs, and the land between them stays
+   flat enough to build on.
+3. **Ramps.** Using the engine's slope limit for tanks, the generator finds areas they cannot reach and adds ramps
+   until every large area is connected. Islands stay islands.
+4. **Resources.** Each player gets three metal spots near the start. The rest are spread over level ground.
+5. **Ground.** Rock, gravel, soil and sand are painted according to height and slope.
+6. **Scenery.** Trees and rocks are models that ship with the game, so the file needs no extra assets.
+7. **Checks.** The finished files are read back and tested against the game's own rules for slopes, metal and building
+   space. A map that fails is not saved.
+
+[docs/map-format.md](docs/map-format.md) describes the file format and names the engine and game files that the rules
+come from.
+
+## Contributing
+
+Bug reports are welcome as [issues](https://github.com/leopck/beyond-all-reason-map-generator/issues). Please include
+the settings or the map name with its six characters.
 
 ```bash
-npm run generate -- --seed 42 --layout canyons --biome desert --width 12 --length 16 --out ./maps
-npm run generate -- --help
+npm run check    # types
+npm test         # file formats, all layouts and the map checks
 ```
 
-The command prints a report with the map's name, its metal spots and any problems.
+## Credits
 
-## Settings
-
-| Setting | Meaning |
-|---|---|
-| `layout` | `plains`, `mesas`, `canyons`, `lakes`, `islands` or `craters` |
-| `biome` | `temperate`, `desert`, `arctic`, `volcanic`, `alien` or `lunar` |
-| `width`, `length` | Map size, even numbers from 8 to 32 |
-| `teams`, `playersPerTeam` | 2 or 4 teams of 1 to 8 players |
-| `symmetry` | `rotate` or `mirror`; every team gets the same terrain and resources |
-| `relief`, `plateaus`, `ramps`, `water` | 0 to 1; 0.5 keeps the layout's own value |
-| `metal`, `ventsPerTeam` | Metal spots and geothermal vents |
-| `minWind`, `maxWind`, `tidal` | Energy from wind and tidal generators |
-| `trees`, `rocks`, `grass` | Scenery, 0 to 1 |
-
-The same settings always give the same map. The map's name ends in six characters that change with every
-setting, so the game never shows a cached older version.
-
-## Start boxes
-
-A map file cannot contain start boxes. Without any from the lobby, the game uses the west and east fifth of the
-map, or the north and south fifth if the map is longer than wide. Two-team bases are placed to fit those strips.
-
-Four-team maps have their bases in the corners and need boxes from the lobby. The website and the command line
-both give you the value for the `mapmetadata_startboxes_set` game option.
-
-## What is checked
-
-Before a map is saved, its files are read back and checked with the game's own rules: the engine's slope formula
-for vehicles, BAR's method for finding metal spots, dry and usable start positions with three metal spots each,
-level ground under every extractor, and one ground tile per map cell. A map that fails is not saved.
-
-`npm test` covers the file formats, all layouts and these checks. How maps are built and which engine and game
-files the rules come from is described in [docs/map-format.md](docs/map-format.md).
+The code is yours to use. Beyond All Reason and its models belong to the
+[Beyond All Reason team](https://github.com/beyond-all-reason); this project is not affiliated with them.
