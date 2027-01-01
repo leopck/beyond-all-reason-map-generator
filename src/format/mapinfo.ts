@@ -3,6 +3,7 @@ import type { MapSettings } from '../settings.ts';
 import type { Biome } from '../surface/biomes.ts';
 import type { Terrain } from '../terrain/terrain.ts';
 import { type LuaValue, toLua, zeroBased } from './lua.ts';
+import { formatStartBoxes } from './startboxes.ts';
 
 /** File names inside the archive's maps/ folder. */
 export interface MapFileNames {
@@ -146,6 +147,7 @@ function createTable({ name, version, settings, terrain, biome, minHeight, maxHe
     }]),
     custom: {
       grassConfig: { grassMinSize: 0.5, grassMaxSize: 1.5 },
+      startBoxes: formatStartBoxes(frame, terrain.startBoxes),
     },
   };
 }

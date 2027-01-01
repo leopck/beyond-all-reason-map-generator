@@ -52,7 +52,7 @@ export class InvalidMapError extends Error {
 }
 
 /** Increase this whenever the same settings start to produce a different map. */
-const GENERATOR_REVISION = 1;
+const GENERATOR_REVISION = 2;
 
 let sharedMaterials: Materials | undefined;
 

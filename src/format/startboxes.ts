@@ -11,15 +11,25 @@ export interface StartBoxArrangement {
   readonly maxPlayersPerStartbox: number;
 }
 
-function createStartBoxArrangement(frame: Frame, boxes: readonly StartBox[], playersPerTeam: number): StartBoxArrangement {
+/** The box on the lobby's scale. */
+function scaleBox(frame: Frame, { left, top, right, bottom }: StartBox): StartBox {
   const toX = (elmos: number): number => Math.round((elmos / frame.widthElmos) * BOX_SCALE);
   const toY = (elmos: number): number => Math.round((elmos / frame.lengthElmos) * BOX_SCALE);
+  return { left: toX(left), top: toY(top), right: toX(right), bottom: toY(bottom) };
+}
+
+function createStartBoxArrangement(frame: Frame, boxes: readonly StartBox[], playersPerTeam: number): StartBoxArrangement {
   return {
-    startboxes: boxes.map(({ left, top, right, bottom }) => ({
-      poly: [{ x: toX(left), y: toY(top) }, { x: toX(right), y: toY(bottom) }],
+    startboxes: boxes.map((box) => scaleBox(frame, box)).map(({ left, top, right, bottom }) => ({
+      poly: [{ x: left, y: top }, { x: right, y: bottom }],
     })),
     maxPlayersPerStartbox: playersPerTeam,
   };
+}
+
+/** All boxes in one line, for private servers: server/plugins/MapStartBoxes.pm gives them to the lobby. */
+export function formatStartBoxes(frame: Frame, boxes: readonly StartBox[]): string {
+  return boxes.map((box) => scaleBox(frame, box)).map(({ left, top, right, bottom }) => `${left} ${top} ${right} ${bottom}`).join(';');
 }
 
 /**

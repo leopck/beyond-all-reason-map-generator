@@ -41,6 +41,7 @@ empty.
 servers let players set the first one with `!bset`. For a skirmish, the lobby replaces both with the boxes on its own
 small map (`libs/liblobby/lobby/interface_skirmish.lua` in BYAR-Chobby). Boxes use whole numbers from 0 to 200 along each
 axis, so the website snaps to those. The game does not read `mapconfig/map_startboxes.lua`.
+`mapinfo.lua` repeats them as `custom.startBoxes` for private servers ([private-server.md](private-server.md)).
 
 **Grass.** The grass map in the `.smf` has one byte per 32 elmos: 0 for none, otherwise the size up to 254.
 

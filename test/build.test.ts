@@ -31,6 +31,7 @@ test('the archive holds every file that mapinfo.lua refers to', () => {
   assert.equal(new Set(references).size, 9);
   for (const name of references) assert.ok(files.some(({ path }) => path === `maps/${name}`), `${name} is missing`);
   assert.match(mapInfo, /name = "Test \\"Map\\""/);
+  assert.match(mapInfo, /startBoxes = "0 0 40 200;160 0 200 200"/);
 });
 
 test('the packed map passes inspection after unpacking', () => {
