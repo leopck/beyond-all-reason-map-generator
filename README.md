@@ -12,6 +12,7 @@ Make a map for [Beyond All Reason](https://www.beyondallreason.info/) in your br
 
 **[Open the generator](https://leopck.github.io/beyond-all-reason-map-generator/)** ·
 [Tutorial](#tutorial) ·
+[Play with friends](#your-own-server) ·
 [Make it yours](#make-it-yours) ·
 [Settings](#what-each-setting-does) ·
 [Command line](#command-line) ·
@@ -26,7 +27,7 @@ Make a map for [Beyond All Reason](https://www.beyondallreason.info/) in your br
   generates around it
 - Every team gets the same terrain, metal and geothermal vents, unless you decide otherwise
 - Each map is checked for reachable metal and usable bases before it is saved
-- Play it with friends: the generator writes the file that you host the game with
+- Play it with friends: run [your own server](#your-own-server) with one start and send them a link
 - Runs entirely on your computer: no account, no upload, no server
 
 ## Maps in the game
@@ -101,7 +102,84 @@ mv ~/Downloads/procedural_*.sd7 ~/.local/state/"Beyond All Reason"/maps/
 
 ### Multiplayer
 
-One of you can host a game directly, without a server. Your start boxes are set up by the file you host with.
+BAR's official servers only offer published maps, so a map you made here will not be there. Run your own server instead.
+Your friends open a link, double-click one file, and the normal game starts in your room. Your maps download by themselves.
+
+### Your own server
+
+You need a computer that your friends can reach over the internet: a rented Linux server, or a Windows PC at home that
+stays on while you play. It needs a 64-bit Intel or AMD processor and 5 GB of free disk space. A running server used about
+300 MB of memory.
+
+#### 1. Start it
+
+On Linux (Debian, Ubuntu or Fedora):
+
+```bash
+curl -fsSL https://leopck.github.io/beyond-all-reason-map-generator/bar-server.tar.gz | tar xz
+./bar-server/start-server.sh
+```
+
+On Windows, download [bar-server.zip](https://leopck.github.io/beyond-all-reason-map-generator/bar-server.zip), extract it
+and double-click `start-server.bat`. Keep the window open while you play.
+
+It asks for your player name, installs everything and shows your links. On Linux it then runs in the background and
+starts again with the computer. To see the links again, start it again.
+
+#### 2. Open the ports
+
+| Port | For |
+|---|---|
+| 8200 and 8201, TCP | The room and the map downloads |
+| 8452, UDP | The game |
+
+The server opens them in its own firewall. A rented server may have another firewall on the website of its provider. At
+home, forward the ports to your PC in your router. Some internet providers do not allow that; then you need a rented
+server. Your friends do not need to change anything.
+
+#### 3. Invite your friends
+
+Send them the join link that the server shows. It asks for their name and gives them one file to open. That file:
+
+- installs Beyond All Reason if they do not have it
+- adds a second shortcut, **BAR with friends**, which connects to your server; their normal game stays as it is
+- starts the game, already logged in
+
+You join with the same link. If you play in the same network as the server, use the second link that it shows.
+
+#### 4. Play your maps
+
+Open the upload link that the server shows and drop your `.sd7` files there. The room switches to a new map within two
+minutes, sets the number of teams and uses the start boxes from the generator. **Play** on that page switches to another
+map. BAR's own *Change Map* button only lists published maps.
+
+In the room, press **Ready**, then **Start**. To play against the computer, press **Add AI**.
+
+#### Good to know
+
+- Everyone with the join link can play, and change the room before a game. To lock everyone out, change `friends_key` in
+  `settings.conf` in the folder `/opt/bar-server` or `C:\BAR-Server`, start the server again and send new links.
+- Whoever joins with your player name has your rights, so only give the link to people you trust. Keep the upload link to
+  yourself.
+- The game updates itself on the server and for the players. To update the server kit, download and start it again. Your
+  links and maps stay.
+- To remove it from a PC, delete the shortcut and the folder `%LOCALAPPDATA%\BAR with friends`.
+
+| What happens | Why |
+|---|---|
+| "Your friend's server does not answer" | The server is off, or port 8201 is closed |
+| The game starts but stays offline | Port 8200 is closed, or the join link is an old one |
+| The room works but the game does not connect | Port 8452 UDP is closed |
+
+The server kit installs [SPADS](https://github.com/Yaribz/SPADS), the program behind BAR's own rooms.
+[docs/private-server.md](docs/private-server.md) describes how the parts work together.
+
+### Without a server
+
+<details>
+<summary>Host from the command line, if everyone is comfortable with that</summary>
+
+The engine can host a game directly. Your start boxes are set up by the file you host with.
 
 1. Under *Play with friends*, enter the player names, one team per line. The first player is the host. Names can have
    letters, digits and `_`.
@@ -151,10 +229,10 @@ This was tested with four players on Linux. Windows uses the same engine and opt
 | The game does not connect and closes after 30 seconds | The host is not running yet, the address is wrong, or a firewall or router blocks UDP port 8452 |
 | `client version ... mismatch` | Someone has a different engine version; start Beyond All Reason once so that it updates |
 
-BAR's official servers only offer published maps, so a map you made here will not be there. A new map has to go through
-BAR's [review](https://github.com/beyond-all-reason/maps-metadata/wiki/Adding-or-updating-a-created-map-in-the-game)
-first. For a permanent server of your own with a lobby, there is the
-[SPADS LAN server](https://github.com/Yaribz/SPADS/wiki/Beyond-All-Reason-offline-LAN-server-guide).
+</details>
+
+To get a map onto BAR's official servers, it has to go through their
+[review](https://github.com/beyond-all-reason/maps-metadata/wiki/Adding-or-updating-a-created-map-in-the-game).
 
 ## Make it yours
 
@@ -329,10 +407,10 @@ the north and south edges if the map is longer than wide. If you did not draw yo
 
 Four-team maps and boxes that you drew have to be set for each game:
 
-- For a game that you [host yourself](#multiplayer), the host file has them already.
+- On [your own server](#your-own-server) and in a [host file](#without-a-server), they are set already.
 - In a skirmish, drag the boxes on the lobby's small map until they match the ones in the generator. For four teams with
   the default boxes, choose **4 Corners** with 26 percent.
-- On a server, press **Copy start box command** in the generator and paste the text into the battle chat. It sets the
+- On another server, press **Copy start box command** in the generator and paste the text into the battle chat. It sets the
   `mapmetadata_startbox_override` option, which skirmishes ignore. The command line prints the value as `startBoxes`.
 
 ## Command line

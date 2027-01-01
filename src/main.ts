@@ -177,7 +177,7 @@ function showPreview(next: MapPreview, frame: Frame): void {
   showFindings(listMessages(next.findings));
   const needsBoxes = next.starts.some(({ team }) => team > 1 || session.hasOwnBox(team));
   boxHint.textContent = needsBoxes
-    ? 'A map file cannot hold these boxes. On a server, paste this command into the battle chat. In a skirmish, drag the boxes on the lobby’s small map until they match. The host file below has them already.'
+    ? 'A map file cannot hold these boxes. On another server, paste this command into the battle chat. In a skirmish, drag the boxes on the lobby’s small map until they match. Your own server and the host file below have them already.'
     : 'The game’s default boxes fit this map. If a server uses others, paste this command into the battle chat.';
   setPlanned(true);
 }
