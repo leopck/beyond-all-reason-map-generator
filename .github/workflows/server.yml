@@ -1,0 +1,75 @@
+name: Private server
+
+# Installs the server kit from scratch and plays through what a friend does. This downloads the game,
+# so it only runs when the kit changes.
+on:
+  push:
+    branches: [main, server-kit-test]
+    paths: [server/**, src/format/join-file.ts, test/check-server.ts, .github/workflows/server.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            settings: /opt/bar-server/settings.conf
+          - os: windows-latest
+            settings: C:\BAR-Server\settings.conf
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run -s generate -- --name Check --seed check --width 8 --length 8 --playersPerTeam 1 > map.json
+      - name: Start the server on Linux
+        if: runner.os == 'Linux'
+        run: |
+          server/start-server.sh --owner Tester
+          sudo chmod o+r ${{ matrix.settings }}
+      - name: Start the server on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Start-Process cmd -ArgumentList '/c server\start-server.bat --owner Tester > server.log 2>&1'
+          while (-not (Get-NetTCPConnection -LocalPort 8201 -State Listen -ErrorAction SilentlyContinue)) {
+            if (Select-String -Path server.log -Pattern 'The server could not start' -Quiet) { Get-Content server.log -Tail 80; exit 1 }
+            Start-Sleep 5
+          }
+      - name: Use it like a player
+        run: node test/check-server.ts '${{ matrix.settings }}' "$(node -p 'require("./map.json").path')" "$(node -p 'require("./map.json").mapName')"
+      - name: Join like a friend on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $key = (Select-String -Path '${{ matrix.settings }}' -Pattern '^friends_key = (\w+)').Matches[0].Groups[1].Value
+          node -e "import('./src/format/join-file.ts').then(({ createJoinFile }) => require('fs').writeFileSync('join.bat', createJoinFile('windows', { server: '127.0.0.1', key: process.argv[1] }, 'Tester').content))" $key
+          cmd /c join.bat
+          $data = "$env:LOCALAPPDATA\BAR with friends"
+          $shortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) 'BAR with friends.lnk'
+          foreach ($path in $shortcut, "$data\config.json", "$data\LuaMenu\Config\IGL_data.lua", "$data\engine") {
+            if (-not (Test-Path $path)) { throw "$path is missing" }
+          }
+          # The launcher writes this file right before it starts the game.
+          for ($i = 0; -not (Test-Path "$data\chobby_config.json"); $i++) {
+            if ($i -gt 120) { throw 'the launcher did not get ready' }
+            Start-Sleep 5
+          }
+          if (-not (Select-String -Path "$data\chobby_config.json" -Pattern '127.0.0.1' -Quiet)) { throw 'the launcher uses another server' }
+      - name: Show what the server did
+        if: always()
+        run: |
+          if [ '${{ runner.os }}' = Linux ]; then sudo journalctl -u bar-server --no-pager | tail -n 150
+          else tail -n 150 server.log; fi

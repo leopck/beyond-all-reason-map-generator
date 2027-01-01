@@ -22,6 +22,10 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: docker build .
+      # The server kit for the README's download links.
+      - run: |
+          git archive --prefix=bar- --output=dist/bar-server.zip HEAD server
+          git archive --prefix=bar- --output=dist/bar-server.tar.gz HEAD server
       - uses: actions/upload-pages-artifact@v5
         if: github.ref == 'refs/heads/main'
         with:
