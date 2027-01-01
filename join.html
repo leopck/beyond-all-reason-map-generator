@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>Join your friend's game</title>
+    <meta name="description" content="Play Beyond All Reason on a friend's server." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  </head>
+  <body class="join">
+    <main class="panel">
+      <img src="/favicon.svg" alt="" width="48" height="48" />
+      <h1>Join your friend's game</h1>
+      <p class="status problem" id="problem" role="alert" hidden></p>
+      <div id="steps">
+        <p>
+          This sets up <a href="https://www.beyondallreason.info/">Beyond All Reason</a> for the server
+          <code id="server"></code>. It installs the game if you do not have it. Your normal game stays as it is.
+        </p>
+        <form id="join">
+          <label>Your player name <input id="player" type="text" maxlength="20" autocomplete="nickname" required /></label>
+          <div class="buttons" id="downloads"></div>
+        </form>
+        <div id="next" hidden>
+          <h2>Almost there</h2>
+          <ol id="instructions"></ol>
+        </div>
+        <p class="hint">Only continue if you trust the person who sent you this link.</p>
+      </div>
+    </main>
+    <script type="module" src="/src/join.ts"></script>
+  </body>
+</html>

@@ -2,6 +2,6 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   base: './',
-  build: { target: 'es2023' },
+  build: { target: 'es2023', rolldownOptions: { input: ['index.html', 'join.html'] } },
   worker: { format: 'es' },
 });

@@ -156,3 +156,10 @@ progress { width: 100%; margin-top: 8px; accent-color: var(--accent); }
   .topbar p { display: none; }
   .view { order: -1; }
 }
+
+body.join { display: grid; min-height: 100vh; place-items: center; padding: 16px; }
+.join main { max-width: 480px; }
+.join h1 { margin: 8px 0 12px; font-size: 22px; }
+.join label { display: block; margin: 16px 0 12px; }
+.join input { display: block; width: 100%; margin-top: 4px; }
+.join li { margin: 6px 0; }
