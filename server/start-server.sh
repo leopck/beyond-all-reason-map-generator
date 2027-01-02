@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs and starts a private Beyond All Reason server on Linux. It keeps running after you log out
-# and starts again with the computer. Run it again to update the server with the files next to it.
+# and starts again with the computer. update-server.sh gets a newer version.
 #
 #   ./start-server.sh                    asks for your player name the first time
 #   ./start-server.sh --owner <name>     does not ask
@@ -23,10 +23,9 @@ fi
 install_packages() {
   if command -v apt-get > /dev/null; then
     apt-get update -qq
-    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq perl libffi-platypus-perl libio-socket-ssl-perl \
-      libanyevent-perl libdbd-sqlite3-perl libjson-pp-perl ca-certificates iproute2
+    DEBIAN_FRONTEND=noninteractive xargs apt-get install -y -qq < "$KIT_DIR/debian-packages.txt"
   elif command -v dnf > /dev/null; then
-    dnf install -y -q perl-core perl-FFI-Platypus perl-IO-Socket-SSL perl-AnyEvent perl-DBD-SQLite iproute
+    dnf install -y -q perl-core perl-FFI-Platypus perl-IO-Socket-SSL perl-AnyEvent perl-DBD-SQLite iproute procps-ng
   else
     echo 'This needs Debian, Ubuntu or Fedora.' >&2
     exit 1
@@ -37,7 +36,7 @@ copy_kit() {
   id "$SERVICE" > /dev/null 2>&1 || useradd --system --home-dir "$INSTALL_DIR" --shell /usr/sbin/nologin "$SERVICE"
   mkdir -p "$INSTALL_DIR"
   if [ "$KIT_DIR" != "$INSTALL_DIR" ]; then
-    cp -r "$KIT_DIR"/{bar-server.pl,start-server.sh,lib,plugins,maps} "$INSTALL_DIR"/
+    cp -r "$KIT_DIR"/{bar-server.pl,start-server.sh,update-server.sh,debian-packages.txt,lib,plugins,maps} "$INSTALL_DIR"/
   fi
   chown -R "$SERVICE:$SERVICE" "$INSTALL_DIR"
 }
@@ -47,7 +46,7 @@ run_server_program() {
 }
 
 open_firewall() {
-  if command -v ufw > /dev/null && ufw status | grep -q '^Status: active'; then
+  if command -v ufw > /dev/null && [[ $(ufw status) == 'Status: active'* ]]; then
     ufw allow 8200:8201/tcp > /dev/null
     ufw allow 8452/udp > /dev/null
   elif command -v firewall-cmd > /dev/null && firewall-cmd --state > /dev/null 2>&1; then
@@ -96,6 +95,7 @@ if [ -d /run/systemd/system ]; then
   run_server_program --links
   echo 'The server runs in the background. It is ready in a minute or two.'
   echo "  Show what it does:  journalctl -fu $SERVICE"
+  echo "  Update it:          sudo $INSTALL_DIR/update-server.sh"
   echo "  Stop it:            sudo systemctl disable --now $SERVICE"
 else
   run_server_program

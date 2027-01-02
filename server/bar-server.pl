@@ -6,6 +6,7 @@
 #   bar-server.pl --setup            set up what is missing and stop
 #   bar-server.pl --links            show the links again
 #   bar-server.pl --owner <name>     your player name, instead of asking for it
+#   bar-server.pl --data <folder>    where settings, maps and the game go, instead of next to this file
 
 use v5.34;
 use warnings;
@@ -14,6 +15,7 @@ no warnings 'experimental::signatures';
 
 use Cwd 'abs_path';
 use File::Basename 'dirname';
+use File::Path 'make_path';
 use File::Spec::Functions 'catfile';
 use Getopt::Long;
 use HTTP::Tiny;
@@ -36,9 +38,10 @@ use constant {
 };
 
 $| = 1;
-GetOptions(\my %options, 'setup', 'links', 'owner=s') or exit 2;
-my $settings_file = catfile($ROOT, 'settings.conf');
-chdir $ROOT or die "cannot open $ROOT: $!\n";
+GetOptions(\my %options, 'setup', 'links', 'owner=s', 'data=s') or exit 2;
+my $DATA = abs_path($options{data} // $ROOT) // die "cannot open $options{data}: $!\n";
+my $settings_file = catfile($DATA, 'settings.conf');
+chdir $DATA or die "cannot open $DATA: $!\n";
 
 sub ask_owner() {
     while (1) {
@@ -122,8 +125,9 @@ if ($options{links}) {
     print_links($settings);
     exit 0;
 }
-my $launcher = BarServer::Launcher->new(copy => catfile($ROOT, 'official-launcher.json'));
-my $spads = BarServer::Spads->new(root => $ROOT);
+make_path(catfile($DATA, 'maps'));
+my $launcher = BarServer::Launcher->new(copy => catfile($DATA, 'official-launcher.json'));
+my $spads = BarServer::Spads->new(root => $DATA, plugins => catfile($ROOT, 'plugins'));
 unless ($spads->is_installed) {
     say 'Downloading the game server and the game. This takes a while and about 3 GB of disk space.';
     $spads->install($settings);
@@ -134,9 +138,9 @@ exit 0 if $options{setup};
 
 require AnyEvent;
 require BarServer::Downloads;
-my $maps = BarServer::Maps->new(folder => catfile($ROOT, 'maps'), seven_zip => $spads->seven_zip, maps_file => $spads->maps_file);
+my $maps = BarServer::Maps->new(folder => catfile($DATA, 'maps'), seven_zip => $spads->seven_zip, maps_file => $spads->maps_file);
 my $downloads = BarServer::Downloads->new(
-    maps => $maps, launcher => $launcher, upload_key => $settings->{upload_key}, upload_folder => $ROOT,
+    maps => $maps, launcher => $launcher, upload_key => $settings->{upload_key}, upload_folder => $DATA,
     on_upload => sub ($map) { say "New map: $map->{name}" },
 );
 $downloads->start;

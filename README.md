@@ -126,6 +126,32 @@ and double-click `start-server.bat`. Keep the window open while you play.
 It asks for your player name, installs everything and shows your links. On Linux it then runs in the background and
 starts again with the computer. To see the links again, start it again.
 
+<details>
+<summary>With Docker on Linux</summary>
+
+Write your player name instead of `YourName`:
+
+```bash
+mkdir bar-server && cd bar-server
+curl -fsSLO https://raw.githubusercontent.com/leopck/beyond-all-reason-map-generator/main/server/compose.yaml
+echo PLAYER_NAME=YourName > .env
+docker compose up -d
+docker compose logs -f
+```
+
+The first start downloads the game, which takes a few minutes. Then the last command shows your links; Ctrl+C leaves it
+and the server keeps running. Settings, maps and the game are in the folder `data`.
+
+To show the links again:
+
+```bash
+docker compose exec bar-server bar-server --links
+```
+
+Docker Desktop on Windows and macOS is not supported. Use `start-server.bat` on Windows.
+
+</details>
+
 #### 2. Open the ports
 
 | Port | For |
@@ -133,7 +159,7 @@ starts again with the computer. To see the links again, start it again.
 | 8200 and 8201, TCP | The room and the map downloads |
 | 8452, UDP | The game |
 
-The server opens them in its own firewall. A rented server may have another firewall on the website of its provider. At
+The server opens them in its own firewall, except with Docker, where you do that yourself. A rented server may have another firewall on the website of its provider. At
 home, forward the ports to your PC in your router. Some internet providers do not allow that; then you need a rented
 server. Your friends do not need to change anything.
 
@@ -155,14 +181,25 @@ map. BAR's own *Change Map* button only lists published maps.
 
 In the room, press **Ready**, then **Start**. To play against the computer, press **Add AI**.
 
+#### 5. Update it
+
+The game updates itself, on the server and for the players. To get a newer version of the server itself, for example with
+fixes from this page:
+
+| Server | Update |
+|---|---|
+| Linux | `sudo /opt/bar-server/update-server.sh` |
+| Windows | Double-click `C:\BAR-Server\update-server.bat` and close the window of the old server when it asks |
+| Docker | `docker compose pull && docker compose up -d` in the folder with `compose.yaml` |
+
+Your links, settings and maps stay. On Linux the update refuses while a game is running; with Docker, check that yourself.
+
 #### Good to know
 
 - Everyone with the join link can play, and change the room before a game. To lock everyone out, change `friends_key` in
-  `settings.conf` in the folder `/opt/bar-server` or `C:\BAR-Server`, start the server again and send new links.
+  `settings.conf` in the folder `/opt/bar-server`, `C:\BAR-Server` or `data`, restart the server and send new links.
 - Whoever joins with your player name has your rights, so only give the link to people you trust. Keep the upload link to
   yourself.
-- The game updates itself on the server and for the players. To update the server kit, download and start it again. Your
-  links and maps stay.
 - To remove it from a PC, delete the shortcut and the folder `%LOCALAPPDATA%\BAR with friends`.
 
 | What happens | Why |

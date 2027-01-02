@@ -25,7 +25,7 @@ use constant {
     IS_WINDOWS => $^O eq 'MSWin32',
 };
 
-# Options: root (folder of this program).
+# Options: root (folder for the server's files), plugins (folder with the SPADS plugins to install).
 sub new($class, %options) {
     return bless { %options, folder => catdir($options{root}, 'spads') }, $class;
 }
@@ -126,7 +126,7 @@ END
 # Applies what may change between starts: the key and the internet address (IPv4) of this server.
 sub configure($self, $settings, $public_address) {
     for my $file (qw(FriendsOnly.pm GeneratedMaps.pm)) {
-        copy(catfile($self->{root}, 'plugins', $file), catfile($self->{folder}, 'var', 'plugins', $file)) or die "cannot install $file: $!\n";
+        copy(catfile($self->{plugins}, $file), catfile($self->{folder}, 'var', 'plugins', $file)) or die "cannot install $file: $!\n";
     }
     $self->change_plugin_setting('FriendsOnly', friendsKey => $settings->{friends_key});
     $self->change_plugin_setting('GeneratedMaps', mapsFile => $self->maps_file);
@@ -137,7 +137,7 @@ sub configure($self, $settings, $public_address) {
 
 sub change_plugin_setting($self, $plugin, $name, $value) {
     my $file = catfile($self->{folder}, 'etc', "$plugin.conf");
-    my $source = -f $file ? $file : catfile($self->{root}, 'plugins', "$plugin.conf");
+    my $source = -f $file ? $file : catfile($self->{plugins}, "$plugin.conf");
     open my $old, '<', $source or die "cannot read $source: $!\n";
     my @lines = map { s/^\Q$name\E:.*/$name:$value/r } <$old>;
     close $old;

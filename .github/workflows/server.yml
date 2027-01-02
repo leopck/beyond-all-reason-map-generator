@@ -1,10 +1,10 @@
 name: Private server
 
-# Installs the server kit from scratch and plays through what a friend does. This downloads the game,
-# so it only runs when the kit changes.
+# Installs the server from scratch, plays through what a friend does, and updates it. This downloads the
+# game, so it only runs when the server changes.
 on:
   push:
-    branches: [main, server-kit-test]
+    branches: [main]
     paths: [server/**, src/format/join-file.ts, test/check-server.ts, .github/workflows/server.yml]
   workflow_dispatch:
 
@@ -18,9 +18,9 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            settings: /opt/bar-server/settings.conf
+            folder: /opt/bar-server
           - os: windows-latest
-            settings: C:\BAR-Server\settings.conf
+            folder: C:/BAR-Server
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -38,7 +38,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           server/start-server.sh --owner Tester
-          sudo chmod o+r ${{ matrix.settings }}
+          sudo chmod o+r ${{ matrix.folder }}/settings.conf
       - name: Start the server on Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -49,12 +49,12 @@ jobs:
             Start-Sleep 5
           }
       - name: Use it like a player
-        run: node test/check-server.ts '${{ matrix.settings }}' "$(node -p 'require("./map.json").path')" "$(node -p 'require("./map.json").mapName')"
+        run: node test/check-server.ts '${{ matrix.folder }}/settings.conf' "$(node -p 'require("./map.json").path')" "$(node -p 'require("./map.json").mapName')"
       - name: Join like a friend on Windows
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $key = (Select-String -Path '${{ matrix.settings }}' -Pattern '^friends_key = (\w+)').Matches[0].Groups[1].Value
+          $key = (Select-String -Path '${{ matrix.folder }}/settings.conf' -Pattern '^friends_key = (\w+)').Matches[0].Groups[1].Value
           node -e "import('./src/format/join-file.ts').then(({ createJoinFile }) => require('fs').writeFileSync('join.bat', createJoinFile('windows', { server: '127.0.0.1', key: process.argv[1] }, 'Tester').content))" $key
           cmd /c join.bat
           $data = "$env:LOCALAPPDATA\BAR with friends"
@@ -68,8 +68,85 @@ jobs:
             Start-Sleep 5
           }
           if (-not (Select-String -Path "$data\chobby_config.json" -Pattern '127.0.0.1' -Quiet)) { throw 'the launcher uses another server' }
+      - name: Pretend that this server is an old version
+        run: |
+          cp '${{ matrix.folder }}/settings.conf' before.conf
+          if [ '${{ runner.os }}' = Linux ]; then
+            git archive --prefix=bar- --output=new.tar.gz HEAD server
+            echo '# old version' | sudo tee -a ${{ matrix.folder }}/lib/BarServer/Maps.pm
+          else
+            git archive --prefix=bar- --output=new.zip HEAD server
+            echo '# old version' >> '${{ matrix.folder }}/lib/BarServer/Maps.pm'
+          fi
+      - name: Update it on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo runuser -u bar-server -- bash -c 'exec -a spring-dedicated sleep 600' &
+          sleep 2
+          if ${{ matrix.folder }}/update-server.sh "file://$PWD/new.tar.gz"; then echo 'It interrupted a game.'; exit 1; fi
+          sudo pkill -u bar-server -f spring-dedicated
+          ${{ matrix.folder }}/update-server.sh "file://$PWD/new.tar.gz"
+      - name: Update it on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          function Wait-ForLine($pattern) {
+            for ($i = 0; -not (Select-String -Path update.log -Pattern $pattern -Quiet); $i++) {
+              if ($i -gt 150) { Get-Content update.log; throw "the update never wrote: $pattern" }
+              Start-Sleep 2
+            }
+          }
+          New-Item update.log | Out-Null
+          $url = 'file:///' + ("$PWD/new.zip" -replace '\\', '/')
+          Start-Process cmd -ArgumentList "/c C:\BAR-Server\update-server.bat $url > update.log 2>&1"
+          Wait-ForLine 'Close the window of the server'
+          Get-Process | Where-Object Path -like 'C:\BAR-Server\*' | Stop-Process -Force
+          Wait-ForLine 'Starting the game server'
+      - name: Check that the update replaced the program and nothing else
+        run: |
+          if grep -q '# old version' '${{ matrix.folder }}/lib/BarServer/Maps.pm'; then echo 'It is still the old version.'; exit 1; fi
+          test/check-update.sh before.conf '${{ matrix.folder }}/settings.conf' "$(node -p 'require("./map.json").mapName')"
       - name: Show what the server did
         if: always()
         run: |
-          if [ '${{ runner.os }}' = Linux ]; then sudo journalctl -u bar-server --no-pager | tail -n 150
-          else tail -n 150 server.log; fi
+          if [ '${{ runner.os }}' = Linux ]; then sudo journalctl -u bar-server --no-pager | tail -n 200
+          else tail -n 150 server.log update.log; fi
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run -s generate -- --name Check --seed check --width 8 --length 8 --playersPerTeam 1 > map.json
+      - run: docker build -t ghcr.io/leopck/bar-server server
+      - name: Start the server
+        working-directory: server
+        run: |
+          echo PLAYER_NAME=Tester > .env
+          docker compose up -d
+          timeout 1800 bash -c 'until curl -fs http://127.0.0.1:8201/; do sleep 5; done'
+          sudo chmod o+r data/settings.conf
+      - name: Use it like a player
+        run: node test/check-server.ts server/data/settings.conf "$(node -p 'require("./map.json").path')" "$(node -p 'require("./map.json").mapName')"
+      - name: Replace the container like an update does
+        run: |
+          cp server/data/settings.conf before.conf
+          docker compose --project-directory server up -d --force-recreate
+          test/check-update.sh before.conf server/data/settings.conf "$(node -p 'require("./map.json").mapName')"
+          docker compose --project-directory server exec -T bar-server bar-server --links | grep -F "$(sed -n 's/^friends_key = //p' before.conf)"
+      - name: Publish the image
+        if: github.ref == 'refs/heads/main'
+        run: |
+          echo '${{ github.token }}' | docker login ghcr.io -u '${{ github.actor }}' --password-stdin
+          docker push ghcr.io/leopck/bar-server
+      - name: Show what the server did
+        if: always()
+        run: docker compose --project-directory server logs --tail 200

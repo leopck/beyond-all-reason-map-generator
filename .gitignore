@@ -5,3 +5,5 @@ dist
 .DS_Store
 .vscode/*
 !.vscode/extensions.json
+server/data
+server/.env

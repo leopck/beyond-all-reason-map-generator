@@ -1,6 +1,6 @@
 @echo off
 rem Installs and starts a private Beyond All Reason server on Windows. Close the window to stop it.
-rem Run it again to start the server, or to update it with the files next to this one.
+rem Run it again to start the server. update-server.bat gets a newer version.
 rem
 rem   start-server.bat                    asks for your player name the first time
 rem   start-server.bat --owner NAME       does not ask
@@ -12,7 +12,7 @@ set "PERL_URL=https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/do
 set "PERL_ZIP=%INSTALL_DIR%\strawberry-perl.zip"
 
 if /i not "%~dp0"=="%INSTALL_DIR%\" (
-  robocopy "%~dp0." "%INSTALL_DIR%" bar-server.pl start-server.bat /njh /njs /ndl /nfl > nul
+  robocopy "%~dp0." "%INSTALL_DIR%" bar-server.pl start-server.bat update-server.bat /njh /njs /ndl /nfl > nul
   for %%d in (lib plugins maps) do robocopy "%~dp0%%d" "%INSTALL_DIR%\%%d" /e /njh /njs /ndl /nfl > nul
 )
 cd /d "%INSTALL_DIR%" || goto failed

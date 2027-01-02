@@ -1,0 +1,16 @@
+# Runs a private Beyond All Reason server with Docker on Linux. Settings, maps and the game go into the
+# folder "data" next to this file.
+#
+#   echo PLAYER_NAME=YourName > .env                 your player name in the game
+#   docker compose up -d                             start the server
+#   docker compose logs -f                           show what it does, and your links
+#   docker compose pull && docker compose up -d      update it
+services:
+  bar-server:
+    image: ghcr.io/leopck/bar-server
+    command: [--owner, '${PLAYER_NAME:?write PLAYER_NAME=YourName into the file .env}']
+    # The server tells players in your own network the address of this computer, so it has to see it.
+    network_mode: host
+    volumes: ['./data:/data']
+    init: true
+    restart: unless-stopped
